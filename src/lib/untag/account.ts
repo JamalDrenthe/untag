@@ -50,14 +50,14 @@ export const CREDIT_PACKAGES: CreditPackage[] = [
     featuresNl: [
       '10 tracks bit-perfect untaggen (MP3 & WAV)',
       'Suno, Udio & WOAS bron-URL verwijdering',
-      'Essentia.js WASM BPM & Key (Camelot) analyse',
+      'In-browser BPM & Key (Camelot) analyse',
       'Automatische cloud-opslag in jouw Untagged bibliotheek',
       'Credits verlopen nooit',
     ],
     featuresEn: [
       '10 bit-perfect track untags (MP3 & WAV)',
       'Suno, Udio & WOAS source URL removal',
-      'Essentia.js WASM BPM & Key (Camelot) analysis',
+      'In-browser BPM & Key (Camelot) analysis',
       'Automatic cloud storage in your Untagged library',
       'Credits never expire',
     ],

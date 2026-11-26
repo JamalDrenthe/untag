@@ -140,7 +140,7 @@ async function analyzeAudioInternal(audioFileOrBlob: Blob): Promise<AudioAnalysi
 }
 
 /**
- * Decodes audio in browser and analyzes BPM, Musical Key & Camelot notation using Essentia.js WASM.
+ * Decodes audio in browser and analyzes BPM, Musical Key & Camelot notation using client-side WebAssembly DSP.
  * Protected by an overarching 30s timeout guard to prevent any infinite loading state.
  */
 export async function analyzeAudio(audioFileOrBlob: Blob): Promise<AudioAnalysis> {

@@ -910,7 +910,7 @@ main { width: min(1040px, calc(100% - 48px)); margin: 0 auto; }
   margin: 0;
 }
 
-/* ── Essentia.js WASM Deep Dive ── */
+/* ── In-Browser DSP Engine Deep Dive ── */
 .engine-section {
   background: radial-gradient(ellipse at 50% 50%, rgba(37, 119, 94, 0.08), transparent 70%);
   border-radius: 32px;

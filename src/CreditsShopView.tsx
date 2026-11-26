@@ -86,8 +86,8 @@ export function CreditsShopView({
           <h2>{isNl ? 'Koop Credits' : 'Buy Credits'}</h2>
           <p className="dashboard-page-subtitle">
             {isNl
-              ? '1 credit = 1 volledig ge-untaggede MP3 of WAV master (tot 100 MB), inclusief Essentia.js BPM & Key detectie en cloud-opslag in jouw Untagged bibliotheek.'
-              : '1 credit = 1 fully untagged MP3 or WAV master (up to 100 MB), including Essentia.js BPM & Key detection and cloud storage in your Untagged library.'}
+              ? '1 credit = 1 volledig ge-untaggede MP3 of WAV master (tot 100 MB), inclusief in-browser BPM & Key detectie en cloud-opslag in jouw Untagged bibliotheek.'
+              : '1 credit = 1 fully untagged MP3 or WAV master (up to 100 MB), including in-browser BPM & Key detection and cloud storage in your Untagged library.'}
           </p>
         </div>
 

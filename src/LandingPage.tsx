@@ -84,7 +84,7 @@ export function LandingPage({
             {isNl ? 'Hoe het werkt' : 'How it works'}
           </a>
           <a href="#engine" className="nav-link">
-            {isNl ? 'Essentia.js WASM' : 'Essentia WASM'}
+            {isNl ? 'DSP Engine' : 'DSP Engine'}
           </a>
           <a href="#comparison" className="nav-link">
             {isNl ? 'Vergelijking' : 'Comparison'}
@@ -143,8 +143,8 @@ export function LandingPage({
           <span className="landing-badge-dot" />
           <span>
             {isNl
-              ? 'Professionele Audio Metadata Sanitizer & WASM Engine • 5 Gratis Credits bij Registratie'
-              : 'Professional Audio Metadata Sanitizer & WASM Engine • 5 Free Credits on Registration'}
+              ? 'Professionele Audio Metadata Sanitizer & DSP Engine • 5 Gratis Credits bij Registratie'
+              : 'Professional Audio Metadata Sanitizer & DSP Engine • 5 Free Credits on Registration'}
           </span>
         </div>
 
@@ -164,8 +164,8 @@ export function LandingPage({
 
         <p className="landing-subtitle">
           {isNl
-            ? 'Verwijder Suno- en Udio-watermarks, zuiver verborgen bron-URL’s (WOAS), detecteer automatisch BPM en toonsoort met Essentia.js WASM en sla al je bit-perfecte masters veilig op in jouw persoonlijke Untagged bibliotheek.'
-            : 'Strip Suno and Udio watermarks, sanitize hidden source URLs (WOAS), automatically detect BPM & musical key with Essentia.js WASM, and store all your bit-perfect masters safely in your personal Untagged library.'}
+            ? 'Verwijder Suno- en Udio-watermarks, zuiver verborgen bron-URL’s (WOAS), detecteer automatisch BPM en toonsoort en sla al je bit-perfecte masters veilig op in jouw persoonlijke Untagged bibliotheek.'
+            : 'Strip Suno and Udio watermarks, sanitize hidden source URLs (WOAS), automatically detect BPM & musical key, and store all your bit-perfect masters safely in your personal Untagged library.'}
         </p>
 
         <div className="landing-hero-actions">
@@ -205,7 +205,7 @@ export function LandingPage({
           </div>
           <div className="trust-item">
             <Cpu size={16} className="text-mint" />
-            <span>{isNl ? 'Essentia.js C++ WebAssembly' : 'Essentia.js C++ WebAssembly'}</span>
+            <span>{isNl ? 'In-Browser BPM & Key Detectie' : 'In-Browser BPM & Key Detection'}</span>
           </div>
           <div className="trust-item">
             <Layers size={16} className="text-mint" />
@@ -379,10 +379,10 @@ export function LandingPage({
                 <div className="tag-table">
                   <div className="tag-row row-success">
                     <div className="tag-id"><code>TBPM</code></div>
-                    <div className="tag-label">BPM (Essentia.js)</div>
+                    <div className="tag-label">BPM</div>
                     <div className="tag-value">
                       <b>124 BPM</b>
-                      <span className="tag-badge badge-mint">Essentia.js WASM</span>
+                      <span className="tag-badge badge-mint">untag DSP Engine</span>
                     </div>
                   </div>
 
@@ -480,21 +480,21 @@ export function LandingPage({
             </div>
           </div>
 
-          {/* Card 2: Essentia.js WASM */}
+          {/* Card 2: untag Audio Intelligence */}
           <div className="bento-card">
             <div className="card-icon-wrap">
               <Cpu size={24} className="text-mint" />
             </div>
-            <h3>{isNl ? 'Essentia.js WASM Intelligence' : 'Essentia.js WASM Intelligence'}</h3>
+            <h3>{isNl ? 'untag Audio Intelligence' : 'untag Audio Intelligence'}</h3>
             <p>
               {isNl
-                ? 'Aangedreven door de befaamde C++ bibliotheek van MTG (Music Technology Group). Detecteert realtime BPM, toonsoort en dansbaarheid direct in een Web Worker.'
-                : 'Powered by MTG’s industry-standard C++ audio library running in WebAssembly. Real-time BPM, harmonic key, and danceability detection right inside your browser.'}
+                ? 'Aangedreven door onze eigen in-browser DSP-engine in WebAssembly. Detecteert realtime BPM, harmonische toonsoort (Camelot) en dansbaarheid direct in een Web Worker.'
+                : 'Powered by our proprietary in-browser DSP engine running in WebAssembly. Real-time BPM, harmonic key (Camelot), and danceability detection right inside your browser.'}
             </p>
             <div className="card-badge-row">
               <span className="feature-pill">Camelot Wheel</span>
-              <span className="feature-pill">RhythmExtractor2013</span>
-              <span className="feature-pill">EDMA Key Profile</span>
+              <span className="feature-pill">Beat Tracking</span>
+              <span className="feature-pill">Harmonic Key Profile</span>
             </div>
           </div>
 
@@ -582,8 +582,8 @@ export function LandingPage({
             <h3>{isNl ? 'Inspecteer & Analyseer' : 'Inspect & Analyze'}</h3>
             <p>
               {isNl
-                ? 'Zie direct welke verborgen AI-watermarks en bronlinks aanwezig zijn. Essentia.js WASM analyseert binnen 1s automatisch de BPM en toonsoort.'
-                : 'Instantly view all embedded AI watermarks and source links. Essentia.js WASM calculates exact BPM and musical key within 1 second.'}
+                ? 'Zie direct welke verborgen AI-watermarks en bronlinks aanwezig zijn. De DSP-engine analyseert binnen 1s automatisch de BPM en toonsoort.'
+                : 'Instantly view all embedded AI watermarks and source links. The DSP engine calculates exact BPM and musical key within 1 second.'}
             </p>
           </div>
 
@@ -607,7 +607,7 @@ export function LandingPage({
         </div>
       </section>
 
-      {/* ── Essentia.js WASM Deep Dive ── */}
+      {/* ── untag DSP Engine Deep Dive ── */}
       <section id="engine" className="landing-section engine-section">
         <div className="engine-grid">
           <div className="engine-copy">
@@ -616,13 +616,13 @@ export function LandingPage({
             </span>
             <h2>
               {isNl
-                ? 'Essentia.js C++ WebAssembly Engine'
-                : 'Essentia.js C++ WebAssembly Engine'}
+                ? 'untag In-Browser DSP Engine'
+                : 'untag In-Browser DSP Engine'}
             </h2>
             <p>
               {isNl
-                ? 'untag integreert Essentia.js — de toonaangevende open source C++ audio-analyzebibliotheek ontwikkeld door de Music Technology Group (Universitat Pompeu Fabra, Barcelona).'
-                : 'untag embeds Essentia.js — the premier open-source C++ library for audio analysis developed by the Music Technology Group (Universitat Pompeu Fabra, Barcelona).'}
+                ? 'untag integreert een eigen high-performance audio-analyzebibliotheek gecompileerd naar WebAssembly, met real-time tempo- en toonsoortextractie.'
+                : 'untag integrates a dedicated high-performance audio analysis library compiled to WebAssembly, featuring real-time tempo and key extraction.'}
             </p>
 
             <div className="engine-points">
@@ -632,8 +632,8 @@ export function LandingPage({
                   <h4>{isNl ? 'Multi-feature Beat Tracking' : 'Multi-feature Beat Tracking'}</h4>
                   <p>
                     {isNl
-                      ? 'RhythmExtractor2013 analyseert tempo over een slim venster en filtert stille introducties automatisch uit.'
-                      : 'RhythmExtractor2013 computes precise tempo over active track segments, ignoring ambient intros.'}
+                      ? 'RhythmExtractor analyseert tempo over een slim venster en filtert stille introducties automatisch uit.'
+                      : 'RhythmExtractor computes precise tempo over active track segments, ignoring ambient intros.'}
                   </p>
                 </div>
               </div>
@@ -668,7 +668,7 @@ export function LandingPage({
             <div className="wasm-card">
               <div className="wasm-card-top">
                 <div className="wasm-status-dot" />
-                <span className="wasm-card-title">Essentia.js Worker Thread (WASM)</span>
+                <span className="wasm-card-title">untag DSP Worker Thread (WASM)</span>
               </div>
               <div className="wasm-metrics">
                 <div className="metric-box">
@@ -741,7 +741,7 @@ export function LandingPage({
                 <td className="text-danger">✗</td>
               </tr>
               <tr>
-                <td><strong>{isNl ? 'Realtime BPM & Camelot Key (Essentia WASM)' : 'Realtime BPM & Camelot Key (Essentia WASM)'}</strong></td>
+                <td><strong>{isNl ? 'Realtime BPM & Camelot Key (In-Browser DSP)' : 'Realtime BPM & Camelot Key (In-Browser DSP)'}</strong></td>
                 <td className="highlight-col"><Check size={16} className="text-mint mx-auto" /></td>
                 <td className="text-muted">✗ {isNl ? 'Niet geïntegreerd' : 'Not integrated'}</td>
                 <td className="text-danger">✗</td>
@@ -806,8 +806,8 @@ export function LandingPage({
                 ? 'Hoe werkt de automatische BPM- en toonsoortdetectie?'
                 : 'How does the automatic BPM and Key detection work?',
               a: isNl
-                ? 'untag maakt gebruik van Essentia.js, een C++ bibliotheek gecompileerd naar WebAssembly. Het berekent automatisch de exacte BPM via een multi-feature ritme-extractor en analyseert de toonsoort via HPCP-chromagrammen (gemapt naar het Camelot-wiel, bijv. 8A / Am).'
-                : 'untag integrates Essentia.js compiled to WebAssembly. It detects exact tempo via multi-feature beat-tracking algorithms and maps harmonic keys directly to standard musical notation and the Camelot wheel (e.g. 8A / Am).',
+                ? 'untag maakt gebruik van een in-browser DSP-engine gecompileerd naar WebAssembly. Het berekent automatisch de exacte BPM via een multi-feature ritme-extractor en analyseert de toonsoort via HPCP-chromagrammen (gemapt naar het Camelot-wiel, bijv. 8A / Am).'
+                : 'untag integrates an in-browser DSP engine compiled to WebAssembly. It detects exact tempo via multi-feature beat-tracking algorithms and maps harmonic keys directly to standard musical notation and the Camelot wheel (e.g. 8A / Am).',
             },
             {
               q: isNl
@@ -884,7 +884,7 @@ export function LandingPage({
             <h4>{isNl ? 'Navigatie' : 'Navigation'}</h4>
             <a href="#features">{isNl ? 'Mogelijkheden' : 'Features'}</a>
             <a href="#showcase">{isNl ? 'Voor & Na Demo' : 'Before & After'}</a>
-            <a href="#engine">Essentia.js WASM</a>
+            <a href="#engine">{isNl ? 'DSP Engine' : 'DSP Engine'}</a>
             <a href="#faq">FAQ</a>
             <button className="footer-link-btn" onClick={onOpenApp}>
               {isNl ? 'Studio Webapp' : 'Studio Webapp'}

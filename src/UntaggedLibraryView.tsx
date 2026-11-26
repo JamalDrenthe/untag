@@ -235,8 +235,8 @@ export function UntaggedLibraryView({
           </h2>
           <p className="dashboard-page-subtitle">
             {isNl
-              ? 'Al jouw bit-perfect opgeschoonde MP3- en WAV-tracks, inclusief Essentia.js BPM & Key analyse en geschreven ID3v2.4 / RIFF metadata.'
-              : 'All your bit-perfect cleaned MP3 and WAV tracks, including Essentia.js BPM & Key analysis and written ID3v2.4 / RIFF metadata.'}
+              ? 'Al jouw bit-perfect opgeschoonde MP3- en WAV-tracks, inclusief BPM & Key analyse en geschreven ID3v2.4 / RIFF metadata.'
+              : 'All your bit-perfect cleaned MP3 and WAV tracks, including BPM & Key analysis and written ID3v2.4 / RIFF metadata.'}
           </p>
         </div>
 
@@ -474,7 +474,7 @@ export function UntaggedLibraryView({
                         <code className="text-mint">{track.cleanFilename}</code>
                       </div>
                       <div className="detail-box">
-                        <span className="detail-label">Essentia.js BPM & Key</span>
+                        <span className="detail-label">{isNl ? 'BPM & Toonsoort' : 'BPM & Musical Key'}</span>
                         <strong>
                           {track.bpm ? `${track.bpm} BPM` : '—'} •{' '}
                           {track.displayKey || track.initialkey || '—'}

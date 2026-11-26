@@ -365,10 +365,10 @@ function App() {
             }
           }),
         )
-        showToast(`Essentia: ${analysis.bpm} BPM • ${analysis.displayKey}`)
+        showToast(`${analysis.bpm} BPM • ${analysis.displayKey}`)
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Analysis failed'
-        console.warn('Essentia analysis error:', err)
+        console.warn('Audio analysis error:', err)
         setEntry(entry.id, { analyzing: false, analysisError: message })
       }
     },
@@ -1072,7 +1072,7 @@ function App() {
                       <div className="analysis-strip">
                         <div className="analysis-left">
                           <span className="analysis-brand">
-                            <AudioLines size={13} className="spinner" /> Essentia.js
+                            <AudioLines size={13} className="spinner" /> DSP Engine
                           </span>
                           <span className="analysis-confidence">{t('analyzing')}</span>
                         </div>
@@ -1081,7 +1081,7 @@ function App() {
                       <div className="analysis-strip">
                         <div className="analysis-left">
                           <span className="analysis-brand">
-                            <AudioLines size={13} /> Essentia.js
+                            <AudioLines size={13} /> DSP Engine
                           </span>
                           <span className="analysis-pill">
                             <b>{entry.analysis.bpm}</b> BPM

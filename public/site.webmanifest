@@ -1,7 +1,7 @@
 {
-  "name": "untag | Clean Audio Metadata & Essentia Studio",
+  "name": "untag | Clean Audio Metadata & DSP Studio",
   "short_name": "untag",
-  "description": "Professionele audio metadata sanitizer en Essentia.js WASM analyse studio door Jamal Drenthe.",
+  "description": "Professionele audio metadata sanitizer en in-browser DSP analyse studio door Jamal Drenthe.",
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
