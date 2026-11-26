@@ -1,12 +1,80 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // User profile & credit balance
     match /profiles/{uid} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+      allow read: if isOwner(uid);
+
+      // Initial profile creation: must belong to uid, and initial credits must be exactly 5 (free starter credits) or not set
+      allow create: if isOwner(uid)
+        && (!('credits' in request.resource.data) || (request.resource.data.credits is int && request.resource.data.credits == 5))
+        && (!('totalUntagged' in request.resource.data) || (request.resource.data.totalUntagged is int && request.resource.data.totalUntagged == 0));
+
+      // Profile updates:
+      // 1) Updating profile metadata defaults without changing credits
+      // 2) Spending 1 credit to untag a track (credits decremented by 1)
+      // 3) Purchasing an official credit package (+10, +50, or +200 credits)
+      allow update: if isOwner(uid) && (
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['credits']))
+        || (
+          request.resource.data.credits is int
+          && resource.data.credits is int
+          && (
+            request.resource.data.credits == resource.data.credits - 1
+            || request.resource.data.credits == resource.data.credits + 10
+            || request.resource.data.credits == resource.data.credits + 50
+            || request.resource.data.credits == resource.data.credits + 200
+          )
+          && request.resource.data.credits >= 0
+        )
+      );
+
+      allow delete: if false;
     }
+
+    // Untagged library tracks per user
+    match /users/{uid}/untagged/{trackId} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.originalFilename is string
+        && request.resource.data.cleanFilename is string
+        && request.resource.data.format in ['mp3', 'wav'];
+      allow update: if isOwner(uid) && request.resource.data.uid == uid;
+      allow delete: if isOwner(uid);
+    }
+
+    // Credit transaction log per user (immutable audit log)
+    match /users/{uid}/transactions/{txId} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.type in ['welcome_bonus', 'untag_track', 'purchase_starter', 'purchase_producer', 'purchase_studio']
+        && request.resource.data.creditsDelta is int
+        && (
+          (request.resource.data.type == 'welcome_bonus' && request.resource.data.creditsDelta == 5)
+          || (request.resource.data.type == 'untag_track' && request.resource.data.creditsDelta == -1)
+          || (request.resource.data.type == 'purchase_starter' && request.resource.data.creditsDelta == 10)
+          || (request.resource.data.type == 'purchase_producer' && request.resource.data.creditsDelta == 50)
+          || (request.resource.data.type == 'purchase_studio' && request.resource.data.creditsDelta == 200)
+        );
+      allow update, delete: if false;
+    }
+
+    // Legacy jobs subcollection (read-only backwards compatibility for owner)
     match /users/{uid}/jobs/{jobId} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+      allow read, write: if isOwner(uid);
     }
+
+    // Default deny all
     match /{document=**} {
       allow read, write: if false;
     }

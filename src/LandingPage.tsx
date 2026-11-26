@@ -10,11 +10,13 @@ import {
   Globe2,
   Layers,
   Lock,
+  LogIn,
   Moon,
   Radio,
   ShieldCheck,
   Sun,
   UploadCloud,
+  UserPlus,
   Zap,
 } from 'lucide-react'
 import type { Language } from './translations'
@@ -25,6 +27,9 @@ interface LandingPageProps {
   onSwitchLanguage: (lang: Language) => void
   onSwitchTheme: (theme: 'dark' | 'light') => void
   onOpenApp: () => void
+  onLogin?: () => void
+  onRegister?: () => void
+  isAuthenticated?: boolean
   onDropFiles?: (files: FileList) => void
 }
 
@@ -34,6 +39,9 @@ export function LandingPage({
   onSwitchLanguage,
   onSwitchTheme,
   onOpenApp,
+  onLogin,
+  onRegister,
+  isAuthenticated,
   onDropFiles,
 }: LandingPageProps) {
   const [activeTab, setActiveTab] = useState<'dirty' | 'clean'>('dirty')
@@ -42,6 +50,8 @@ export function LandingPage({
 
   const isNl = language === 'nl'
   const logo = theme === 'dark' ? '/jdlogo-dark-transparent.png' : '/jdlogo-mark-light.png'
+  const goLogin = onLogin ?? onOpenApp
+  const goRegister = onRegister ?? onOpenApp
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault()
@@ -102,10 +112,28 @@ export function LandingPage({
           >
             {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
           </button>
-          <button className="landing-cta-btn" onClick={onOpenApp}>
-            <span>{isNl ? 'Open Webapp' : 'Launch Webapp'}</span>
-            <ArrowRight size={15} />
-          </button>
+          {isAuthenticated ? (
+            <button className="landing-cta-btn" onClick={onOpenApp}>
+              <span>{isNl ? 'Naar Dashboard' : 'Open Dashboard'}</span>
+              <ArrowRight size={15} />
+            </button>
+          ) : (
+            <>
+              <button
+                className="soft-button"
+                style={{ height: '38px', padding: '0 14px', borderRadius: '9999px', fontSize: '12px', fontWeight: 700 }}
+                onClick={goLogin}
+              >
+                <LogIn size={14} />
+                <span>{isNl ? 'Inloggen' : 'Sign in'}</span>
+              </button>
+              <button className="landing-cta-btn" onClick={goRegister}>
+                <UserPlus size={14} />
+                <span>{isNl ? 'Registreren' : 'Register'}</span>
+                <ArrowRight size={14} />
+              </button>
+            </>
+          )}
         </div>
       </header>
 
@@ -115,8 +143,8 @@ export function LandingPage({
           <span className="landing-badge-dot" />
           <span>
             {isNl
-              ? 'Professionele Audio Metadata Sanitizer & WASM Engine'
-              : 'Professional Audio Metadata Sanitizer & WASM Engine'}
+              ? 'Professionele Audio Metadata Sanitizer & WASM Engine • 5 Gratis Credits bij Registratie'
+              : 'Professional Audio Metadata Sanitizer & WASM Engine • 5 Free Credits on Registration'}
           </span>
         </div>
 
@@ -136,16 +164,30 @@ export function LandingPage({
 
         <p className="landing-subtitle">
           {isNl
-            ? 'Verwijder Suno- en Udio-watermarks, zuiver verborgen bron-URL’s (WOAS), detecteer automatisch BPM en toonsoort met Essentia.js WASM en exporteer bit-perfecte audio zonder kwaliteitsverlies.'
-            : 'Strip Suno and Udio watermarks, sanitize hidden source URLs (WOAS), automatically detect BPM & musical key with Essentia.js WASM, and export bit-perfect audio with zero quality loss.'}
+            ? 'Verwijder Suno- en Udio-watermarks, zuiver verborgen bron-URL’s (WOAS), detecteer automatisch BPM en toonsoort met Essentia.js WASM en sla al je bit-perfecte masters veilig op in jouw persoonlijke Untagged bibliotheek.'
+            : 'Strip Suno and Udio watermarks, sanitize hidden source URLs (WOAS), automatically detect BPM & musical key with Essentia.js WASM, and store all your bit-perfect masters safely in your personal Untagged library.'}
         </p>
 
         <div className="landing-hero-actions">
-          <button className="landing-primary-btn" onClick={onOpenApp}>
-            <Zap size={17} />
-            <span>{isNl ? 'Start direct in de Webapp' : 'Open untag Studio Webapp'}</span>
-            <ArrowRight size={17} />
-          </button>
+          {isAuthenticated ? (
+            <button className="landing-primary-btn" onClick={onOpenApp}>
+              <Zap size={17} />
+              <span>{isNl ? 'Open jouw Studio Dashboard' : 'Open your Studio Dashboard'}</span>
+              <ArrowRight size={17} />
+            </button>
+          ) : (
+            <>
+              <button className="landing-primary-btn" onClick={goRegister}>
+                <UserPlus size={17} />
+                <span>{isNl ? 'Gratis Registreren (+5 Credits)' : 'Register Free (+5 Credits)'}</span>
+                <ArrowRight size={17} />
+              </button>
+              <button className="landing-secondary-btn" onClick={goLogin}>
+                <LogIn size={16} />
+                <span>{isNl ? 'Inloggen op Dashboard' : 'Sign in to Dashboard'}</span>
+              </button>
+            </>
+          )}
           <a href="#showcase" className="landing-secondary-btn">
             <span>{isNl ? 'Bekijk interactieve demo' : 'View interactive demo'}</span>
             <ChevronDown size={16} />
@@ -155,7 +197,7 @@ export function LandingPage({
         <div className="landing-trust-bar">
           <div className="trust-item">
             <ShieldCheck size={16} className="text-mint" />
-            <span>{isNl ? '100% In-browser Privacy (Geen uploads)' : '100% In-browser Privacy (No uploads)'}</span>
+            <span>{isNl ? '5 Gratis Starter Credits' : '5 Free Starter Credits'}</span>
           </div>
           <div className="trust-item">
             <Check size={16} className="text-mint" />
@@ -167,7 +209,7 @@ export function LandingPage({
           </div>
           <div className="trust-item">
             <Layers size={16} className="text-mint" />
-            <span>{isNl ? 'ID3v2.4 & Broadcast WAV Chunks' : 'ID3v2.4 & Broadcast WAV Chunks'}</span>
+            <span>{isNl ? 'Persoonlijke Untagged Bibliotheek' : 'Personal Untagged Library'}</span>
           </div>
         </div>
 
@@ -180,7 +222,7 @@ export function LandingPage({
           }}
           onDragLeave={() => setDragOver(false)}
           onDrop={handleDrop}
-          onClick={onOpenApp}
+          onClick={isAuthenticated ? onOpenApp : goLogin}
         >
           <div className="dropzone-inner">
             <div className="dropzone-icon">
@@ -190,12 +232,25 @@ export function LandingPage({
               <h3>{isNl ? 'Sleep een MP3 of WAV direct hierheen' : 'Drop an MP3 or WAV directly here'}</h3>
               <p>
                 {isNl
-                  ? 'Of klik om direct naar de webapp te gaan • Tot 100 MB per bestand'
-                  : 'Or click to jump straight to the webapp • Up to 100 MB per file'}
+                  ? 'Log in of registreer (5 gratis credits) om te starten in het Studio Dashboard • Tot 100 MB'
+                  : 'Sign in or register (5 free credits) to launch the Studio Dashboard • Up to 100 MB'}
               </p>
             </div>
-            <button className="dropzone-btn" onClick={(e) => { e.stopPropagation(); onOpenApp(); }}>
-              {isNl ? 'Open Webapp' : 'Open Webapp'}
+            <button
+              className="dropzone-btn"
+              onClick={(e) => {
+                e.stopPropagation()
+                if (isAuthenticated) onOpenApp()
+                else goRegister()
+              }}
+            >
+              {isAuthenticated
+                ? isNl
+                  ? 'Open Dashboard'
+                  : 'Open Dashboard'
+                : isNl
+                  ? 'Start met 5 Credits'
+                  : 'Start with 5 Credits'}
             </button>
           </div>
         </div>

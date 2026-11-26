@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import {
+  AlertCircle,
   ArrowDownToLine,
   ArrowLeft,
   AudioLines,
   Check,
   ChevronDown,
+  Coins,
   FileAudio2,
   Globe2,
-  LogIn,
+  Library,
+  LogOut,
   Moon,
   Music2,
   Plus,
@@ -18,6 +21,10 @@ import {
   Zap,
 } from 'lucide-react'
 import { LandingPage } from './LandingPage'
+import { AuthPage } from './AuthPage'
+import { UntaggedLibraryView } from './UntaggedLibraryView'
+import { CreditsShopView } from './CreditsShopView'
+import { ProfileDefaultsView } from './ProfileDefaultsView'
 import { zipSync } from 'fflate'
 import {
   DEFAULT_PROFILE,
@@ -33,23 +40,24 @@ import {
   type TagSet,
 } from './lib/untag'
 import {
-  auth,
-  db,
-  firebaseConfigured,
-  googleProvider,
-} from './lib/firebase'
-import {
-  createUserWithEmailAndPassword,
-  onAuthStateChanged,
-  signInWithEmailAndPassword,
-  signInWithPopup,
-  signOut,
-  type User,
-} from 'firebase/auth'
-import { doc, getDoc, setDoc } from 'firebase/firestore'
+  buildCleanFilename,
+  ensureUserAccount,
+  fetchCreditTransactions,
+  fetchUntaggedTracks,
+  inspectDirtyTagsRemoved,
+  saveUserProfileDefaults,
+  spendCreditAndRecordUntaggedTrack,
+  uploadCleanedAudioToAccount,
+  type CreditTransaction,
+  type UntaggedTrackRecord,
+} from './lib/untag/account'
+import { auth, firebaseConfigured } from './lib/firebase'
+import { onAuthStateChanged, signOut, type User } from 'firebase/auth'
 import { fieldName, groupName, metadataLabel, metadataValue, translate, type Language } from './translations'
 
 type Theme = 'dark' | 'light'
+type AppRoute = 'landing' | 'login' | 'register' | 'dashboard'
+type DashboardTab = 'studio' | 'untagged' | 'credits' | 'profile'
 
 interface AudioEntry {
   id: string
@@ -65,9 +73,35 @@ interface AudioEntry {
   analysis?: AudioAnalysis
   analysisError?: string
   error?: string
+  savedTrackId?: string
 }
 
+function parseRouteFromLocation(): { route: AppRoute; tab: DashboardTab } {
+  if (typeof window === 'undefined') return { route: 'landing', tab: 'studio' }
+  const hash = window.location.hash.toLowerCase().replace(/^#\/?/, '')
+  const path = window.location.pathname.toLowerCase().replace(/^\/+|\/+$/g, '')
+  const target = hash || path
 
+  if (target === 'login' || target === 'signin') {
+    return { route: 'login', tab: 'studio' }
+  }
+  if (target === 'register' || target === 'signup') {
+    return { route: 'register', tab: 'studio' }
+  }
+  if (target === 'untagged' || target === 'dashboard/untagged') {
+    return { route: 'dashboard', tab: 'untagged' }
+  }
+  if (target === 'credits' || target === 'dashboard/credits') {
+    return { route: 'dashboard', tab: 'credits' }
+  }
+  if (target === 'profile' || target === 'dashboard/profile') {
+    return { route: 'dashboard', tab: 'profile' }
+  }
+  if (target === 'app' || target === 'dashboard' || target === 'studio' || target === 'dashboard/studio' || window.location.search.includes('app')) {
+    return { route: 'dashboard', tab: 'studio' }
+  }
+  return { route: 'landing', tab: 'studio' }
+}
 
 function readStoredProfile(): Profile {
   try {
@@ -139,7 +173,7 @@ async function inspectThroughApi(file: File): Promise<Inspection> {
 
 async function responseMessage(response: Response): Promise<string> {
   try {
-    const body = await response.json() as { error?: string }
+    const body = (await response.json()) as { error?: string }
     return body.error || `Request failed (${response.status}).`
   } catch {
     return `Request failed (${response.status}).`
@@ -154,7 +188,7 @@ async function inspectBlob(blob: Blob, filename: string): Promise<{ result: Insp
       body: blob,
     })
     if (!response.ok) throw new Error(await responseMessage(response))
-    return { result: await response.json() as Inspection, local: false }
+    return { result: (await response.json()) as Inspection, local: false }
   } catch {
     const bytes = await blob.arrayBuffer()
     return { result: await workerRequest<Inspection>({ operation: 'inspect', bytes, filename }), local: true }
@@ -172,6 +206,11 @@ function download(blob: Blob, filename: string) {
 
 function userFacingError(error: unknown, language: Language): string {
   const message = error instanceof Error ? error.message : ''
+  if (/INSUFFICIENT_CREDITS/i.test(message)) {
+    return language === 'nl'
+      ? 'Je hebt onvoldoende credits (0) om deze track te untaggen. Koop nieuwe credits om door te gaan.'
+      : 'You have insufficient credits (0) to untag this track. Buy new credits to continue.'
+  }
   if (/RF64/i.test(message)) return language === 'nl' ? 'RF64 WAV-bestanden worden niet ondersteund.' : 'RF64 WAV files are not supported.'
   if (/Only MP3 and WAV/i.test(message)) return language === 'nl' ? 'Alleen MP3- en WAV-bestanden worden ondersteund.' : 'Only MP3 and WAV files are supported.'
   if (/100 MB/i.test(message)) return language === 'nl' ? 'Bestanden mogen maximaal 100 MB zijn.' : 'Files must be 100 MB or smaller.'
@@ -179,40 +218,63 @@ function userFacingError(error: unknown, language: Language): string {
 }
 
 function App() {
-  const [view, setView] = useState<'landing' | 'app'>(() => {
-    if (typeof window !== 'undefined') {
-      const hash = window.location.hash.toLowerCase()
-      if (hash === '#app' || hash === '#/app' || window.location.search.includes('app')) {
-        return 'app'
-      }
-    }
-    return 'landing'
-  })
+  const initialLocation = parseRouteFromLocation()
+  const [route, setRoute] = useState<AppRoute>(initialLocation.route)
+  const [activeTab, setActiveTab] = useState<DashboardTab>(initialLocation.tab)
   const [language, setLanguage] = useState<Language>(() => (localStorage.getItem('untag-language') as Language) || 'nl')
   const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem('untag-theme') as Theme) || 'dark')
   const [profile, setProfile] = useState<Profile>(readStoredProfile)
+  const [credits, setCredits] = useState<number>(5)
+  const [totalUntagged, setTotalUntagged] = useState<number>(0)
+  const [untaggedTracks, setUntaggedTracks] = useState<UntaggedTrackRecord[]>([])
+  const [transactions, setTransactions] = useState<CreditTransaction[]>([])
   const [entries, setEntries] = useState<AudioEntry[]>([])
   const [dragging, setDragging] = useState(false)
-  const [showProfile, setShowProfile] = useState(false)
-  const [showAuth, setShowAuth] = useState(false)
   const [notice, setNotice] = useState('')
+  const [insufficientCreditsPrompt, setInsufficientCreditsPrompt] = useState(false)
   const [user, setUser] = useState<User | null>(null)
+  const [authReady, setAuthReady] = useState(!firebaseConfigured)
   const [zipBusy, setZipBusy] = useState(false)
   const [toast, setToast] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
   const t = (key: Parameters<typeof translate>[1]) => translate(language, key)
+  const isNl = language === 'nl'
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg)
+    window.setTimeout(() => setToast(''), 2800)
+  }, [])
+
+  const navigate = useCallback((nextRoute: AppRoute, nextTab?: DashboardTab) => {
+    setRoute(nextRoute)
+    if (nextTab) setActiveTab(nextTab)
+    if (typeof window !== 'undefined') {
+      if (nextRoute === 'landing') {
+        window.location.hash = ''
+      } else if (nextRoute === 'login') {
+        window.location.hash = 'login'
+      } else if (nextRoute === 'register') {
+        window.location.hash = 'register'
+      } else if (nextRoute === 'dashboard') {
+        const tabSlug = nextTab || 'studio'
+        window.location.hash = tabSlug === 'studio' ? 'dashboard' : tabSlug
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    }
+  }, [])
 
   useEffect(() => {
-    const handleHash = () => {
-      const hash = window.location.hash.toLowerCase()
-      if (hash === '#app' || hash === '#/app') {
-        setView('app')
-      } else if (!hash || hash === '#') {
-        setView('landing')
-      }
+    const handleHashChange = () => {
+      const parsed = parseRouteFromLocation()
+      setRoute(parsed.route)
+      setActiveTab(parsed.tab)
     }
-    window.addEventListener('hashchange', handleHash)
-    return () => window.removeEventListener('hashchange', handleHash)
+    window.addEventListener('hashchange', handleHashChange)
+    window.addEventListener('popstate', handleHashChange)
+    return () => {
+      window.removeEventListener('hashchange', handleHashChange)
+      window.removeEventListener('popstate', handleHashChange)
+    }
   }, [])
 
   const groups = useMemo(() => [...new Set(TAG_FIELDS.map(({ group }) => group))], [])
@@ -227,93 +289,137 @@ function App() {
     document.documentElement.lang = language
   }, [language])
 
-  useEffect(() => {
-    if (!auth) return
-    return onAuthStateChanged(auth, (nextUser) => setUser(nextUser))
+  const refreshAccountLibrary = useCallback(async (uid: string) => {
+    const [tracksList, txList] = await Promise.all([
+      fetchUntaggedTracks(uid).catch(() => []),
+      fetchCreditTransactions(uid).catch(() => []),
+    ])
+    setUntaggedTracks(tracksList)
+    setTransactions(txList)
   }, [])
 
   useEffect(() => {
-    if (!user || !db) return
-    void getDoc(doc(db, 'profiles', user.uid)).then((snapshot) => {
-      if (snapshot.exists()) {
-        const cloudProfile = { ...DEFAULT_PROFILE, ...snapshot.data() } as Profile
-        setProfile(cloudProfile)
-        localStorage.setItem('untag-profile', JSON.stringify(cloudProfile))
-      }
-    }).catch(() => undefined)
-  }, [user])
+    if (!auth) {
+      setAuthReady(true)
+      return
+    }
+    return onAuthStateChanged(auth, (nextUser) => {
+      setUser(nextUser)
+      setAuthReady(true)
+    })
+  }, [])
+
+  // Load account profile, 5 free welcome credits, untagged library, and transactions when logged in
+  useEffect(() => {
+    if (!user) return
+    void ensureUserAccount(user, readStoredProfile())
+      .then((accountData) => {
+        setProfile(accountData.profile)
+        setCredits(accountData.credits)
+        setTotalUntagged(accountData.totalUntagged)
+        localStorage.setItem('untag-profile', JSON.stringify(accountData.profile))
+      })
+      .catch(() => undefined)
+    void refreshAccountLibrary(user.uid)
+  }, [user, refreshAccountLibrary])
+
+  // Enforce protected dashboard: redirect unauthenticated visitors to login page
+  useEffect(() => {
+    if (!authReady) return
+    if (route === 'dashboard' && !user) {
+      navigate('login')
+    } else if ((route === 'login' || route === 'register') && user) {
+      navigate('dashboard', activeTab)
+    }
+  }, [authReady, route, user, navigate, activeTab])
 
   const setEntry = useCallback((id: string, update: Partial<AudioEntry>) => {
-    setEntries((current) => current.map((entry) => entry.id === id ? { ...entry, ...update } : entry))
+    setEntries((current) => current.map((entry) => (entry.id === id ? { ...entry, ...update } : entry)))
   }, [])
 
-  const runAnalysis = useCallback(async (entry: AudioEntry, autoApply = false) => {
-    if (entry.analyzing) return
-    setEntry(entry.id, { analyzing: true, analysisError: undefined })
-    try {
-      const analysis = await analyzeAudio(entry.file)
-      setEntries((current) => current.map((item) => {
-        if (item.id !== entry.id) return item
-        const shouldFillBpm = autoApply && item.tags && !item.tags.bpm
-        const shouldFillKey = autoApply && item.tags && !item.tags.initialkey
-        const nextTags = item.tags && (shouldFillBpm || shouldFillKey)
-          ? {
-              ...item.tags,
-              bpm: shouldFillBpm ? String(analysis.bpm) : item.tags.bpm,
-              initialkey: shouldFillKey ? analysis.standardKey : item.tags.initialkey,
-            }
-          : item.tags
-        return {
-          ...item,
-          analyzing: false,
-          analysis,
-          analysisError: undefined,
-          tags: nextTags,
-        }
-      }))
-      setToast(language === 'nl' ? `Essentia: ${analysis.bpm} BPM • ${analysis.displayKey}` : `Essentia: ${analysis.bpm} BPM • ${analysis.displayKey}`)
-      window.setTimeout(() => setToast(''), 3000)
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Analysis failed'
-      console.warn('Essentia analysis error:', err)
-      setEntry(entry.id, { analyzing: false, analysisError: message })
-    }
-  }, [language, setEntry])
-
-
-  const applyAnalysis = useCallback((entry: AudioEntry) => {
-    if (!entry.analysis || !entry.tags) return
-    setEntries((current) => current.map((item) => {
-      if (item.id !== entry.id || !item.tags || !item.analysis) return item
-      return {
-        ...item,
-        tags: {
-          ...item.tags,
-          bpm: String(item.analysis.bpm),
-          initialkey: item.analysis.standardKey,
-        },
-      }
-    }))
-    setToast(language === 'nl' ? 'BPM & Key overgenomen in metadata' : 'BPM & Key applied to metadata')
-    window.setTimeout(() => setToast(''), 2400)
-  }, [language])
-
-  const processFile = useCallback(async (entry: AudioEntry) => {
-    try {
-      let inspection: Inspection
-      let local = false
+  const runAnalysis = useCallback(
+    async (entry: AudioEntry, autoApply = false) => {
+      if (entry.analyzing) return
+      setEntry(entry.id, { analyzing: true, analysisError: undefined })
       try {
-        inspection = await inspectThroughApi(entry.file)
-      } catch {
-        inspection = await inspectOnDevice(entry.file)
-        local = true
+        const analysis = await analyzeAudio(entry.file)
+        setEntries((current) =>
+          current.map((item) => {
+            if (item.id !== entry.id) return item
+            const shouldFillBpm = autoApply && item.tags && !item.tags.bpm
+            const shouldFillKey = autoApply && item.tags && !item.tags.initialkey
+            const nextTags =
+              item.tags && (shouldFillBpm || shouldFillKey)
+                ? {
+                    ...item.tags,
+                    bpm: shouldFillBpm ? String(analysis.bpm) : item.tags.bpm,
+                    initialkey: shouldFillKey ? analysis.standardKey : item.tags.initialkey,
+                  }
+                : item.tags
+            return {
+              ...item,
+              analyzing: false,
+              analysis,
+              analysisError: undefined,
+              tags: nextTags,
+            }
+          }),
+        )
+        showToast(`Essentia: ${analysis.bpm} BPM • ${analysis.displayKey}`)
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Analysis failed'
+        console.warn('Essentia analysis error:', err)
+        setEntry(entry.id, { analyzing: false, analysisError: message })
       }
-      setEntry(entry.id, { inspection, tags: suggest(inspection, entry.file.name, profile), local, working: false })
-      void runAnalysis(entry, true)
-    } catch (error) {
-      setEntry(entry.id, { working: false, error: userFacingError(error, language) })
-    }
-  }, [profile, setEntry, language, runAnalysis])
+    },
+    [setEntry, showToast],
+  )
+
+  const applyAnalysis = useCallback(
+    (entry: AudioEntry) => {
+      if (!entry.analysis || !entry.tags) return
+      setEntries((current) =>
+        current.map((item) => {
+          if (item.id !== entry.id || !item.tags || !item.analysis) return item
+          return {
+            ...item,
+            tags: {
+              ...item.tags,
+              bpm: String(item.analysis.bpm),
+              initialkey: item.analysis.standardKey,
+            },
+          }
+        }),
+      )
+      showToast(isNl ? 'BPM & Key overgenomen in metadata' : 'BPM & Key applied to metadata')
+    },
+    [isNl, showToast],
+  )
+
+  const processFile = useCallback(
+    async (entry: AudioEntry) => {
+      try {
+        let inspection: Inspection
+        let local = false
+        try {
+          inspection = await inspectThroughApi(entry.file)
+        } catch {
+          inspection = await inspectOnDevice(entry.file)
+          local = true
+        }
+        setEntry(entry.id, {
+          inspection,
+          tags: suggest(inspection, entry.file.name, profile),
+          local,
+          working: false,
+        })
+        void runAnalysis(entry, true)
+      } catch (error) {
+        setEntry(entry.id, { working: false, error: userFacingError(error, language) })
+      }
+    },
+    [profile, setEntry, language, runAnalysis],
+  )
 
   const analyzeAll = useCallback(async () => {
     const unanalyzed = entries.filter((item) => !item.analysis && !item.analyzing)
@@ -322,54 +428,95 @@ function App() {
     }
   }, [entries, runAnalysis])
 
-
-  const addFiles = useCallback((files: FileList | File[]) => {
-    const supported = Array.from(files).filter((file) => /\.(mp3|wav)$/i.test(file.name))
-    const oversized = supported.filter((file) => file.size > 100 * 1024 * 1024)
-    if (oversized.length) setNotice(t('fileTooLarge'))
-    if (supported.length !== files.length) setNotice(t('maxFiles'))
-    const accepted = supported.filter((file) => file.size <= 100 * 1024 * 1024)
-    const added = accepted.map((file) => ({
-      id: crypto.randomUUID(),
-      file,
-      local: false,
-      working: true,
-      cleaning: false,
-    }))
-    setEntries((current) => [...current, ...added])
-    added.forEach((entry) => void processFile(entry))
-  }, [processFile, language])
+  const addFiles = useCallback(
+    (files: FileList | File[]) => {
+      const supported = Array.from(files).filter((file) => /\.(mp3|wav)$/i.test(file.name))
+      const oversized = supported.filter((file) => file.size > 100 * 1024 * 1024)
+      if (oversized.length) setNotice(t('fileTooLarge'))
+      if (supported.length !== files.length) setNotice(t('maxFiles'))
+      const accepted = supported.filter((file) => file.size <= 100 * 1024 * 1024)
+      const added = accepted.map((file) => ({
+        id: crypto.randomUUID(),
+        file,
+        local: false,
+        working: true,
+        cleaning: false,
+      }))
+      setEntries((current) => [...current, ...added])
+      added.forEach((entry) => void processFile(entry))
+    },
+    [processFile, language],
+  )
 
   const updateTag = (id: string, key: keyof TagSet, value: string | TagSet['cover']) => {
-    setEntries((current) => current.map((entry) => entry.id === id && entry.tags
-      ? { ...entry, tags: { ...entry.tags, [key]: value } }
-      : entry))
+    setEntries((current) =>
+      current.map((entry) =>
+        entry.id === id && entry.tags ? { ...entry, tags: { ...entry.tags, [key]: value } } : entry,
+      ),
+    )
   }
 
   const applyShared = (entry: AudioEntry) => {
     if (!entry.tags) return
-    const shared = Object.fromEntries(PROFILE_FIELDS.map(({ key }) => [key, entry.tags?.[key]])) as Partial<TagSet>
-    setEntries((current) => current.map((other) => other.id !== entry.id && other.tags
-      ? { ...other, tags: { ...other.tags, ...shared } }
-      : other))
-    setToast(language === 'nl' ? 'Gedeelde metadata toegepast' : 'Shared metadata applied')
-    window.setTimeout(() => setToast(''), 2400)
+    const shared = Object.fromEntries(
+      PROFILE_FIELDS.map(({ key }) => [key, entry.tags?.[key]]),
+    ) as Partial<TagSet>
+    setEntries((current) =>
+      current.map((other) =>
+        other.id !== entry.id && other.tags ? { ...other, tags: { ...other.tags, ...shared } } : other,
+      ),
+    )
+    showToast(isNl ? 'Gedeelde metadata toegepast' : 'Shared metadata applied')
   }
 
   const cleanEntry = async (entry: AudioEntry, shouldDownload = true): Promise<Blob | undefined> => {
     if (!entry.tags || !entry.inspection) return undefined
+
+    // 1. Check credit balance first (1 track untag = 1 credit)
+    if (credits < 1) {
+      setInsufficientCreditsPrompt(true)
+      setEntry(entry.id, {
+        error: isNl
+          ? 'Onvoldoende credits (0). Koop nieuwe credits om deze track te untaggen.'
+          : 'Insufficient credits (0). Buy credits to untag this track.',
+      })
+      return undefined
+    }
+
+    setInsufficientCreditsPrompt(false)
     setEntry(entry.id, { cleaning: true, error: undefined })
+
     try {
       let output: Blob
-      let local = false
+      let local = true
+
+      // Bit-perfect client-side cleaning in browser Web Worker (zero re-encoding), with Edge API fallback
       try {
+        const bytes = await entry.file.arrayBuffer()
+        const cleaned = await workerRequest<ArrayBuffer>({
+          operation: 'clean',
+          bytes,
+          filename: entry.file.name,
+          format: entry.inspection.format,
+          tags: entry.tags,
+        })
+        output = new Blob([cleaned], {
+          type: entry.inspection.format === 'wav' ? 'audio/wav' : 'audio/mpeg',
+        })
+        local = true
+      } catch {
         let response: Response
         if (entry.tags.cover?.data) {
           const form = new FormData()
           const tags = { ...entry.tags, cover: null }
           form.append('file', entry.file, entry.file.name)
           form.append('tags', JSON.stringify(tags))
-          form.append('cover', new File([base64Bytes(entry.tags.cover.data)], 'cover-image', { type: entry.tags.cover.mime }))
+          form.append(
+            'cover',
+            new File([base64Bytes(entry.tags.cover.data)], 'cover-image', {
+              type: entry.tags.cover.mime,
+            }),
+          )
           response = await fetch('/api/clean', { method: 'POST', body: form })
         } else {
           response = await fetch('/api/clean', {
@@ -384,28 +531,79 @@ function App() {
         }
         if (!response.ok) throw new Error(await responseMessage(response))
         output = await response.blob()
-      } catch {
-        const bytes = await entry.file.arrayBuffer()
-        const cleaned = await workerRequest<ArrayBuffer>({
-          operation: 'clean',
-          bytes,
-          filename: entry.file.name,
-          format: entry.inspection.format,
-          tags: entry.tags,
-        })
-        output = new Blob([cleaned], { type: entry.inspection.format === 'wav' ? 'audio/wav' : 'audio/mpeg' })
-        local = true
+        local = false
       }
+
       const inspected = await inspectBlob(output, entry.file.name)
       local ||= inspected.local
-      setEntry(entry.id, { cleaned: output, result: inspected.result, cleaning: false, local: entry.local || local })
-      if (shouldDownload) download(output, entry.file.name)
-      if (user && db) {
-        const savedTags = Object.fromEntries(Object.entries(entry.tags).filter(([key]) => key !== 'cover'))
-        await setDoc(doc(db, 'users', user.uid, 'jobs', crypto.randomUUID()), { tags: savedTags })
+
+      const cleanFilename = buildCleanFilename(entry.file.name, entry.tags)
+      const trackId = crypto.randomUUID()
+
+      // Save cleaned audio file (R2 / Firebase Storage / Local Vault) + metadata + deduct 1 credit
+      if (user) {
+        const storageResult = await uploadCleanedAudioToAccount(user, trackId, cleanFilename, output)
+        const removedDirty = inspectDirtyTagsRemoved(entry.inspection.items)
+        const writtenTags = Object.fromEntries(
+          Object.entries(entry.tags)
+            .filter(([key, val]) => key !== 'cover' && typeof val === 'string' && val.trim() !== '')
+            .map(([k, v]) => [k, String(v)]),
+        )
+
+        const trackRecord: UntaggedTrackRecord = {
+          id: trackId,
+          uid: user.uid,
+          title: entry.tags.title || cleanFilename.replace(/\.(mp3|wav)$/i, ''),
+          artist: entry.tags.artist || profile.artist || 'Jamal Drenthe',
+          album: entry.tags.album || '',
+          genre: entry.tags.genre || '',
+          originalFilename: entry.file.name,
+          cleanFilename,
+          format: entry.inspection.format,
+          sizeBytes: output.size,
+          duration: entry.inspection.duration,
+          bpm: entry.tags.bpm || (entry.analysis ? String(entry.analysis.bpm) : undefined),
+          initialkey: entry.tags.initialkey || entry.analysis?.standardKey,
+          camelotKey: entry.analysis?.camelot,
+          displayKey: entry.analysis?.displayKey || entry.tags.initialkey,
+          removedDirtyTagsCount: removedDirty.length,
+          removedDirtyTags: removedDirty,
+          writtenTagsCount: Object.keys(writtenTags).length,
+          writtenTags,
+          resultItems: inspected.result.items,
+          audioInfo: inspected.result.audio,
+          storageProvider: storageResult.storageProvider,
+          storageKey: storageResult.storageKey,
+          downloadUrl: storageResult.downloadUrl,
+          createdAt: new Date().toISOString(),
+        }
+
+        const { newCredits, transaction } = await spendCreditAndRecordUntaggedTrack(user, trackRecord)
+        setCredits(newCredits)
+        setTotalUntagged((prev) => prev + 1)
+        setUntaggedTracks((prev) => [trackRecord, ...prev])
+        setTransactions((prev) => [transaction, ...prev])
       }
+
+      setEntry(entry.id, {
+        cleaned: output,
+        result: inspected.result,
+        cleaning: false,
+        local: entry.local || local,
+        savedTrackId: trackId,
+      })
+
+      if (shouldDownload) download(output, cleanFilename)
+      showToast(
+        isNl
+          ? `Track opgeschoond & opgeslagen in Untagged (-1 credit)`
+          : `Track cleaned & saved to Untagged (-1 credit)`,
+      )
       return output
     } catch (error) {
+      if (error instanceof Error && /INSUFFICIENT_CREDITS/i.test(error.message)) {
+        setInsufficientCreditsPrompt(true)
+      }
       setEntry(entry.id, { cleaning: false, error: userFacingError(error, language) })
       return undefined
     }
@@ -421,12 +619,13 @@ function App() {
     try {
       const files: Record<string, Uint8Array> = {}
       for (const entry of entries.filter((item) => item.inspection)) {
-        const blob = entry.cleaned ?? await cleanEntry(entry, false)
+        const blob = entry.cleaned ?? (await cleanEntry(entry, false))
         if (!blob) continue
+        const cleanName = entry.tags ? buildCleanFilename(entry.file.name, entry.tags) : entry.file.name
         const duplicate = entries.filter((candidate) => candidate.file.name === entry.file.name).length > 1
-        const extension = entry.file.name.match(/(\.[^.]+)$/)?.[1] ?? ''
-        const base = entry.file.name.replace(/(\.[^.]+)$/, '')
-        const filename = duplicate ? `${base}-${entry.id.slice(0, 6)}${extension}` : entry.file.name
+        const extension = cleanName.match(/(\.[^.]+)$/)?.[1] ?? ''
+        const base = cleanName.replace(/(\.[^.]+)$/, '')
+        const filename = duplicate ? `${base}-${entry.id.slice(0, 6)}${extension}` : cleanName
         files[filename] = new Uint8Array(await blob.arrayBuffer())
       }
       if (Object.keys(files).length) download(new Blob([zipSync(files)]), 'untag-cleaned.zip')
@@ -438,22 +637,20 @@ function App() {
   const saveProfile = async (next: Profile) => {
     setProfile(next)
     localStorage.setItem('untag-profile', JSON.stringify(next))
-    if (user && db) {
+    if (user) {
       try {
-        await setDoc(doc(db, 'profiles', user.uid), next)
+        await saveUserProfileDefaults(user, next)
       } catch {
         setNotice(t('saveError'))
       }
     }
-    setShowProfile(false)
-    setToast(t('saved'))
-    window.setTimeout(() => setToast(''), 2400)
+    showToast(t('saved'))
   }
 
   const handleCover = async (id: string, file?: File) => {
     if (!file) return
     if (file.size > 10 * 1024 * 1024 || !['image/jpeg', 'image/png'].includes(file.type)) {
-      setNotice(language === 'nl' ? 'Kies een afbeelding tot 10 MB.' : 'Choose an image up to 10 MB.')
+      setNotice(isNl ? 'Kies een afbeelding tot 10 MB.' : 'Choose an image up to 10 MB.')
       return
     }
     const data = imageBase64(new Uint8Array(await file.arrayBuffer()))
@@ -466,27 +663,31 @@ function App() {
     addFiles(event.dataTransfer.files)
   }
 
-  const openApp = useCallback(() => {
-    setView('app')
-    window.location.hash = 'app'
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }, [])
+  const handleLandingDrop = useCallback(
+    (files: FileList) => {
+      addFiles(files)
+      if (user) {
+        navigate('dashboard', 'studio')
+      } else {
+        navigate('login')
+      }
+    },
+    [addFiles, user, navigate],
+  )
 
-  const openLanding = useCallback(() => {
-    setView('landing')
-    window.location.hash = ''
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }, [])
-
-  const handleLandingDrop = useCallback((files: FileList) => {
-    addFiles(files)
-    openApp()
-  }, [addFiles, openApp])
+  const handleSignOut = async () => {
+    if (auth) {
+      await signOut(auth)
+    }
+    navigate('landing')
+    showToast(isNl ? 'Je bent uitgelogd' : 'Signed out')
+  }
 
   const logo = theme === 'dark' ? '/jdlogo-dark-transparent.png' : '/jdlogo-mark-light.png'
   const readyCount = entries.filter(({ cleaned }) => cleaned).length
 
-  if (view === 'landing') {
+  // 1. Public Landing Page (`/`)
+  if (route === 'landing') {
     return (
       <div className="app-shell">
         <LandingPage
@@ -494,361 +695,857 @@ function App() {
           theme={theme}
           onSwitchLanguage={(nextLang) => setLanguage(nextLang)}
           onSwitchTheme={(nextTheme) => setTheme(nextTheme)}
-          onOpenApp={openApp}
+          onOpenApp={() => navigate(user ? 'dashboard' : 'login', 'studio')}
+          onLogin={() => navigate('login')}
+          onRegister={() => navigate('register')}
+          isAuthenticated={Boolean(user)}
           onDropFiles={handleLandingDrop}
         />
-        {showProfile && <ProfileModal initial={profile} language={language} onClose={() => setShowProfile(false)} onSave={(next) => void saveProfile(next)} />}
-        {showAuth && <AuthModal language={language} onClose={() => setShowAuth(false)} onLogin={() => setShowAuth(false)} />}
-        {toast && <div className="toast"><Check size={15} />{toast}</div>}
+        {toast && (
+          <div className="toast">
+            <Check size={15} />
+            {toast}
+          </div>
+        )}
       </div>
     )
   }
 
+  // 2. Standalone Login & Register Pages (`/login`, `#login`, `/register`, `#register`)
+  if (route === 'login' || route === 'register' || !user) {
+    return (
+      <div className="app-shell">
+        <AuthPage
+          mode={route === 'register' ? 'register' : 'login'}
+          language={language}
+          theme={theme}
+          onSwitchLanguage={(nextLang) => setLanguage(nextLang)}
+          onSwitchTheme={(nextTheme) => setTheme(nextTheme)}
+          onSwitchMode={(nextMode) => navigate(nextMode)}
+          onBackToLanding={() => navigate('landing')}
+          onSuccess={() => navigate('dashboard', 'studio')}
+        />
+        {toast && (
+          <div className="toast">
+            <Check size={15} />
+            {toast}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  // 3. Protected Studio Dashboard (`#dashboard`, `#untagged`, `#credits`, `#profile`)
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+      <header className="topbar dashboard-topbar">
+        <div className="dashboard-topbar-left">
           <button
             className="soft-button"
-            onClick={openLanding}
+            onClick={() => navigate('landing')}
             title={t('backToWebsite')}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', height: '36px', padding: '0 12px', fontSize: '11px', fontWeight: 700 }}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              height: '36px',
+              padding: '0 12px',
+              fontSize: '11px',
+              fontWeight: 700,
+            }}
           >
             <ArrowLeft size={15} />
-            <span>{language === 'nl' ? 'Website' : 'Website'}</span>
+            <span>Website</span>
           </button>
-          <a className="brand" href="/" onClick={(e) => { e.preventDefault(); openLanding(); }} aria-label="untag home">
+
+          <a
+            className="brand"
+            href="/"
+            onClick={(e) => {
+              e.preventDefault()
+              navigate('landing')
+            }}
+            aria-label="untag home"
+          >
             <img src={logo} className="brand-mark" alt="JD" />
-            <span className="brand-word">untag<span className="brand-period">.</span> <span style={{ fontSize: '10px', color: 'var(--mint)', fontWeight: 800, marginLeft: '6px', padding: '2px 7px', background: 'var(--mint-soft)', borderRadius: '5px', border: '1px solid var(--mint-border)', letterSpacing: '0.06em' }}>STUDIO</span></span>
+            <span className="brand-word">
+              untag<span className="brand-period">.</span>{' '}
+              <span className="studio-pill-badge">DASHBOARD</span>
+            </span>
           </a>
         </div>
-        <div className="header-actions">
-          <span className="secure-label"><span className="secure-dot" />{language === 'nl' ? 'Alleen jij, altijd' : 'Only you, always'}</span>
-          <button className="icon-button" onClick={() => setLanguage(language === 'nl' ? 'en' : 'nl')} aria-label={t('language')} title={t('language')}>
-            <Globe2 size={17} /><span className="toggle-label">{language.toUpperCase()}</span>
+
+        {/* Dashboard Navigation Tabs */}
+        <nav className="dashboard-nav-tabs" aria-label="Dashboard navigatie">
+          <button
+            type="button"
+            className={`dashboard-nav-tab ${activeTab === 'studio' ? 'active' : ''}`}
+            onClick={() => navigate('dashboard', 'studio')}
+          >
+            <Zap size={14} />
+            <span>{isNl ? 'Studio (Untaggen)' : 'Studio (Untag)'}</span>
+            {entries.length > 0 && <span className="nav-tab-badge">{entries.length}</span>}
           </button>
-          <button className="icon-button theme-button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label={t('theme')} title={t('theme')}>
+
+          <button
+            type="button"
+            className={`dashboard-nav-tab ${activeTab === 'untagged' ? 'active' : ''}`}
+            onClick={() => navigate('dashboard', 'untagged')}
+          >
+            <Library size={14} />
+            <span>Untagged</span>
+            <span className="nav-tab-badge">{untaggedTracks.length}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`dashboard-nav-tab ${activeTab === 'credits' ? 'active' : ''}`}
+            onClick={() => navigate('dashboard', 'credits')}
+          >
+            <Coins size={14} />
+            <span>Credits</span>
+          </button>
+
+          <button
+            type="button"
+            className={`dashboard-nav-tab ${activeTab === 'profile' ? 'active' : ''}`}
+            onClick={() => navigate('dashboard', 'profile')}
+          >
+            <Settings2 size={14} />
+            <span>{t('profile')}</span>
+          </button>
+        </nav>
+
+        {/* Top-right Actions & Live Credit Balance */}
+        <div className="header-actions">
+          <button
+            type="button"
+            className={`credits-topbar-pill ${credits === 0 ? 'is-empty' : ''}`}
+            onClick={() => navigate('dashboard', 'credits')}
+            title={isNl ? 'Klik om credits te bekijken of bij te kopen' : 'Click to view or buy credits'}
+          >
+            <Coins size={15} />
+            <strong>{credits}</strong>
+            <span>credits</span>
+            <span className="credits-plus-badge">+</span>
+          </button>
+
+          <button
+            className="icon-button"
+            onClick={() => setLanguage(language === 'nl' ? 'en' : 'nl')}
+            aria-label={t('language')}
+            title={t('language')}
+          >
+            <Globe2 size={17} />
+            <span className="toggle-label">{language.toUpperCase()}</span>
+          </button>
+
+          <button
+            className="icon-button theme-button"
+            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            aria-label={t('theme')}
+            title={t('theme')}
+          >
             {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
           </button>
-          <button className="profile-button" onClick={() => setShowProfile(true)}>
-            <Settings2 size={16} /><span>{t('profile')}</span>
+
+          <button
+            className="login-button"
+            onClick={() => void handleSignOut()}
+            title={user.email || t('logout')}
+          >
+            <LogOut size={15} />
+            <span>{t('logout')}</span>
           </button>
-          {firebaseConfigured && (
-            <button className="login-button" onClick={() => user ? void signOut(auth!) : setShowAuth(true)}>
-              <LogIn size={16} /><span>{user ? t('logout') : t('login')}</span>
-            </button>
-          )}
         </div>
       </header>
 
       <main>
-        <section className="hero">
-          <div className="hero-copy">
-            <div className="eyebrow"><span className="eyebrow-mark"><AudioLines size={14} /></span>{t('kicker')}</div>
-            <h1>{t('headline')}</h1>
-            <p>{t('intro')}</p>
-            <div className="hero-proof">
-              <span><Check size={15} />{language === 'nl' ? 'Geen hercodering' : 'No re-encoding'}</span>
-              <span><Check size={15} />{language === 'nl' ? 'Geen bestanden opgeslagen' : 'No files stored'}</span>
-            </div>
-          </div>
-          <div className="hero-orbit" aria-hidden="true"><div className="orbit-ring orbit-one" /><div className="orbit-ring orbit-two" /><div className="orbit-ring orbit-three" /><div className="orbit-core"><AudioLines size={30} /></div></div>
-        </section>
-
-        <section
-          className={`upload-panel ${dragging ? 'is-dragging' : ''}`}
-          onDragOver={(event) => { event.preventDefault(); setDragging(true) }}
-          onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false) }}
-          onDrop={handleDrop}
-        >
-          <input ref={inputRef} type="file" accept=".mp3,.wav,audio/mpeg,audio/wav" multiple hidden onChange={(event) => { if (event.target.files) addFiles(event.target.files); event.target.value = '' }} />
-          <div className="upload-icon"><Upload size={22} /></div>
-          <h2>{t('dropTitle')}</h2>
-          <p>{t('dropSubtitle')}</p>
-          <button className="primary-button choose-button" onClick={() => inputRef.current?.click()}><Plus size={17} />{t('choose')}</button>
-          <span className="format-note">{t('formats')}</span>
-        </section>
-
-        {notice && <div className="notice-banner" role="status"><span>{notice}</span><button onClick={() => setNotice('')} aria-label={t('close')}><X size={15} /></button></div>}
-
-        {entries.length === 0 ? (
-          <div className="empty-state">
-            <div className="empty-symbol"><FileAudio2 size={21} /></div>
-            <p>{t('emptyQueue')}</p>
-          </div>
-        ) : (
-          <section className="file-list">
-            <div className="list-heading">
-              <div><div className="section-eyebrow">{language === 'nl' ? 'WERKRUIMTE' : 'WORKSPACE'}</div><h2>{language === 'nl' ? 'Jouw bestanden' : 'Your files'} <span className="count-pill">{entries.length}</span></h2></div>
-              <div className="batch-actions">
-                <button className="soft-button" onClick={() => void analyzeAll()} title={t('analyze')}><AudioLines size={15} />{t('analyze')}</button>
-                {entries.length > 1 && <button className="soft-button" onClick={() => void cleanAll()}><Zap size={15} />{t('clean')}</button>}
-                {entries.length > 1 && <button className="primary-button zip-button" onClick={() => void downloadZip()} disabled={zipBusy}>{zipBusy ? <span className="spinner" /> : <ArrowDownToLine size={16} />}{t('downloadZip')}</button>}
+        {/* Tab 1: Studio (Untaggen) */}
+        {activeTab === 'studio' && (
+          <>
+            <section className="hero studio-hero-compact">
+              <div className="hero-copy">
+                <div className="eyebrow">
+                  <span className="eyebrow-mark">
+                    <AudioLines size={14} />
+                  </span>
+                  {t('kicker')} • 1 TRACK = 1 CREDIT
+                </div>
+                <h1>{t('headline')}</h1>
+                <p>{t('intro')}</p>
+                <div className="hero-proof">
+                  <span>
+                    <Check size={15} />
+                    {isNl ? '100% Bit-perfect (Geen hercodering)' : '100% Bit-perfect (No re-encoding)'}
+                  </span>
+                  <span>
+                    <Check size={15} />
+                    {isNl
+                      ? 'Automatisch bewaard in jouw Untagged bibliotheek'
+                      : 'Automatically saved to your Untagged library'}
+                  </span>
+                </div>
               </div>
-            </div>
+              <div className="hero-orbit" aria-hidden="true">
+                <div className="orbit-ring orbit-one" />
+                <div className="orbit-ring orbit-two" />
+                <div className="orbit-ring orbit-three" />
+                <div className="orbit-core">
+                  <AudioLines size={30} />
+                </div>
+              </div>
+            </section>
 
-            {entries.map((entry) => (
-              <article className="file-card" key={entry.id}>
-                <div className="file-card-header">
-                  <div className="file-heading">
-                    <div className="file-icon"><Music2 size={19} /></div>
-                    <div className="file-title-block">
-                      <h3 title={entry.file.name}>{entry.file.name}</h3>
-                      <div className="file-meta">
-                        <span className="format-chip">{entry.inspection?.format.toUpperCase() ?? 'AUDIO'}</span>
-                        {entry.inspection && <span>{formatBytes(entry.file.size)}</span>}
-                        {entry.inspection && <span>{formatDuration(entry.inspection.duration)}</span>}
-                        {entry.inspection && <AudioSummary inspection={entry.inspection} language={language} t={t} />}
-                      </div>
-                    </div>
+            {/* Insufficient Credits Alert Banner */}
+            {(insufficientCreditsPrompt || credits === 0) && (
+              <div className="insufficient-credits-banner" role="alert">
+                <div className="insufficient-credits-text">
+                  <AlertCircle size={18} />
+                  <div>
+                    <strong>
+                      {isNl
+                        ? 'Je credit-saldo is 0 credits'
+                        : 'Your credit balance is 0 credits'}
+                    </strong>
+                    <p>
+                      {isNl
+                        ? 'Het untaggen en opslaan van 1 track kost 1 credit. Vul je saldo aan om direct verder te gaan met opschonen.'
+                        : 'Untagging and saving 1 track costs 1 credit. Top up your balance to continue cleaning tracks immediately.'}
+                    </p>
                   </div>
-                  <div className="file-status">
-                    {entry.working ? <><span className="spinner" />{t('working')}</> : entry.error ? <span className="status-error">{t('failed')}</span> : entry.cleaned ? <span className="status-done"><Check size={14} />{language === 'nl' ? 'Schoon' : 'Clean'}</span> : <span className="status-ready"><span />{language === 'nl' ? 'Klaar' : 'Ready'}</span>}
-                    <button className="remove-file" onClick={() => setEntries((current) => current.filter(({ id }) => id !== entry.id))} aria-label={t('remove')} title={t('remove')}><X size={16} /></button>
+                </div>
+                <button
+                  type="button"
+                  className="primary-button"
+                  onClick={() => navigate('dashboard', 'credits')}
+                >
+                  <Coins size={15} />
+                  <span>{isNl ? 'Credits kopen' : 'Buy Credits'}</span>
+                </button>
+              </div>
+            )}
+
+            <section
+              className={`upload-panel ${dragging ? 'is-dragging' : ''}`}
+              onDragOver={(event) => {
+                event.preventDefault()
+                setDragging(true)
+              }}
+              onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false)
+              }}
+              onDrop={handleDrop}
+            >
+              <input
+                ref={inputRef}
+                type="file"
+                accept=".mp3,.wav,audio/mpeg,audio/wav"
+                multiple
+                hidden
+                onChange={(event) => {
+                  if (event.target.files) addFiles(event.target.files)
+                  event.target.value = ''
+                }}
+              />
+              <div className="upload-icon">
+                <Upload size={22} />
+              </div>
+              <h2>{t('dropTitle')}</h2>
+              <p>{t('dropSubtitle')}</p>
+              <button
+                className="primary-button choose-button"
+                onClick={() => inputRef.current?.click()}
+              >
+                <Plus size={17} />
+                {t('choose')}
+              </button>
+              <span className="format-note">
+                {t('formats')} • {isNl ? `Beschikbaar saldo: ${credits} credits` : `Available balance: ${credits} credits`}
+              </span>
+            </section>
+
+            {notice && (
+              <div className="notice-banner" role="status">
+                <span>{notice}</span>
+                <button onClick={() => setNotice('')} aria-label={t('close')}>
+                  <X size={15} />
+                </button>
+              </div>
+            )}
+
+            {entries.length === 0 ? (
+              <div className="empty-state">
+                <div className="empty-symbol">
+                  <FileAudio2 size={21} />
+                </div>
+                <p>{t('emptyQueue')}</p>
+              </div>
+            ) : (
+              <section className="file-list">
+                <div className="list-heading">
+                  <div>
+                    <div className="section-eyebrow">{isNl ? 'STUDIO WERKRUIMTE' : 'STUDIO WORKSPACE'}</div>
+                    <h2>
+                      {isNl ? 'Geladen tracks' : 'Loaded tracks'}{' '}
+                      <span className="count-pill">{entries.length}</span>
+                    </h2>
+                  </div>
+                  <div className="batch-actions">
+                    <button className="soft-button" onClick={() => void analyzeAll()} title={t('analyze')}>
+                      <AudioLines size={15} />
+                      {t('analyze')}
+                    </button>
+                    {entries.length > 1 && (
+                      <button className="soft-button" onClick={() => void cleanAll()}>
+                        <Zap size={15} />
+                        {t('clean')} ({entries.filter((e) => !e.cleaned).length} credits)
+                      </button>
+                    )}
+                    {entries.length > 1 && (
+                      <button
+                        className="primary-button zip-button"
+                        onClick={() => void downloadZip()}
+                        disabled={zipBusy}
+                      >
+                        {zipBusy ? <span className="spinner" /> : <ArrowDownToLine size={16} />}
+                        {t('downloadZip')}
+                      </button>
+                    )}
                   </div>
                 </div>
 
-                {entry.analyzing ? (
-                  <div className="analysis-strip">
-                    <div className="analysis-left">
-                      <span className="analysis-brand"><AudioLines size={13} className="spinner" /> Essentia.js</span>
-                      <span className="analysis-confidence">{t('analyzing')}</span>
-                    </div>
-                  </div>
-                ) : entry.analysis ? (
-                  <div className="analysis-strip">
-                    <div className="analysis-left">
-                      <span className="analysis-brand"><AudioLines size={13} /> Essentia.js</span>
-                      <span className="analysis-pill"><b>{entry.analysis.bpm}</b> BPM</span>
-                      <span className="analysis-pill">{entry.analysis.displayKey}</span>
-                      {entry.analysis.danceability !== undefined && (
-                        <span className="analysis-pill">Dance: {Math.round(entry.analysis.danceability * 100)}%</span>
-                      )}
-                      <span className="analysis-confidence">
-                        Key: {Math.round(entry.analysis.confidenceKey * 100)}% · BPM: {Math.round(entry.analysis.confidenceBpm * 100)}%
-                      </span>
-                    </div>
-                    <div>
-                      {entry.tags && (entry.tags.bpm !== String(entry.analysis.bpm) || entry.tags.initialkey !== entry.analysis.standardKey) ? (
-                        <button className="text-button analysis-btn" onClick={() => applyAnalysis(entry)}>
-                          <Check size={12} />{t('applyAnalysis')}
-                        </button>
-                      ) : (
-                        <span className="success-label"><Check size={12} />{t('analysisDone')}</span>
-                      )}
-                    </div>
-                  </div>
-                ) : null}
-
-                {entry.local && <div className="local-note"><Zap size={13} />{t('local')}</div>}
-                {entry.error && <div className="error-note">{entry.error}</div>}
-                {entry.analysisError && (
-                  <div className="error-note" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                    <span>{language === 'nl' ? `Analyse mislukt: ${entry.analysisError}` : `Analysis failed: ${entry.analysisError}`}</span>
-                    <button className="text-button" style={{ height: '24px', padding: '0 6px' }} onClick={() => void runAnalysis(entry, false)}>
-                      {language === 'nl' ? 'Opnieuw' : 'Retry'}
-                    </button>
-                  </div>
-                )}
-
-
-                {entry.inspection && (
-                  <>
-                    <section className="metadata-section found-section">
-                      <div className="section-title-line">
-                        <h4><span className="section-icon"><AudioLines size={15} /></span>{t('found')} <span className="subtle-count">{entry.inspection.items.length}</span></h4>
-                        {entry.inspection.suno?.id && <span className="ai-badge"><FileAudio2 size={12} />{t('aiSuno')}</span>}
-                      </div>
-                      {entry.inspection.items.length === 0 ? <p className="no-metadata">{t('noMetadata')}</p> : (
-                        <div className="table-wrap">
-                          <table className="metadata-table">
-                            <thead><tr><th>{t('container')}</th><th>{t('id')}</th><th>{t('field')}</th><th>{t('value')}</th></tr></thead>
-                            <tbody>{entry.inspection.items.map((item, index) => {
-                              const isSuno = /suno|made with/i.test(item.value)
-                              const isWoas = item.id === 'WOAS' || item.id === 'WAS'
-                              const long = item.value.length > 170
-                              return <tr key={`${item.id}-${index}`} className={isSuno || isWoas ? 'suno-row' : ''}>
-                                <td><span className="container-chip">{item.container}</span></td>
-                                <td><code>{item.id}</code></td>
-                                <td>{metadataLabel(language, item.label)}</td>
-                                <td>
-                                  {long ? <details className="long-value"><summary>{metadataValue(language, item.value.slice(0, 130))}...<ChevronDown size={13} /></summary><p>{metadataValue(language, item.value)}</p></details> : <span className="metadata-value">{metadataValue(language, item.value)}</span>}
-                                  {isSuno && <span className="inline-ai">{t('aiSuno')}</span>}
-                                  {(isWoas || isSuno) && (
-                                    <span className="inline-clean-hint" title={language === 'nl' ? 'Wordt in de bounce vervangen door jouw ingestelde profielwaarde' : 'Replaced in bounce by your configured profile'}>
-                                      <Check size={10} /> {t('willBeCleaned')}
-                                    </span>
-                                  )}
-                                </td>
-                              </tr>
-                            })}</tbody>
-                          </table>
+                {entries.map((entry) => (
+                  <article className="file-card" key={entry.id}>
+                    <div className="file-card-header">
+                      <div className="file-heading">
+                        <div className="file-icon">
+                          <Music2 size={19} />
                         </div>
-                      )}
-                    </section>
-
-                    <section className="metadata-section edit-section">
-                      <div className="section-title-line edit-heading">
-                        <h4><span className="section-icon"><Settings2 size={15} /></span>{t('newTags')}</h4>
-                        <div style={{ display: 'flex', gap: '8px' }}>
-                          <button className="text-button" onClick={() => void runAnalysis(entry, false)} disabled={entry.analyzing}>
-                            <AudioLines size={14} />{t('analyze')}
-                          </button>
-                          {entries.length > 1 && <button className="text-button" onClick={() => applyShared(entry)}><Zap size={14} />{t('applyAll')}</button>}
-                        </div>
-                      </div>
-
-                      <div className="tag-groups">
-                        {groups.map((group) => (
-                          <fieldset className="tag-group" key={group}>
-                            <legend>{groupName(language, group)}</legend>
-                            <div className="field-grid">
-                              {TAG_FIELDS.filter((field) => field.group === group).map(({ key }) => {
-                                const currentValue = entry.tags?.[key]
-                                const multiline = key === 'lyrics' || key === 'comment'
-                                return <label className={`form-field ${multiline ? 'wide-field' : ''}`} key={key}>
-                                  <span>{fieldName(language, key)}</span>
-                                  {multiline ? <textarea rows={key === 'lyrics' ? 4 : 2} value={typeof currentValue === 'string' ? currentValue : ''} onChange={(event) => updateTag(entry.id, key, event.target.value)} /> : <input type="text" value={typeof currentValue === 'string' ? currentValue : ''} onChange={(event) => updateTag(entry.id, key, event.target.value)} />}
-                                </label>
-                              })}
-                            </div>
-                          </fieldset>
-                        ))}
-                        <fieldset className="tag-group cover-group">
-                          <legend>{t('cover')}</legend>
-                          <div className="cover-control">
-                            <label className="cover-picker">
-                              <Upload size={15} /><span>{t('cover')}</span>
-                              <input type="file" accept="image/jpeg,image/png" hidden onChange={(event) => { void handleCover(entry.id, event.target.files?.[0]); event.target.value = '' }} />
-                            </label>
-                            <span>{entry.tags?.cover ? entry.tags.cover.mime : t('coverHint')}</span>
-                            {entry.tags?.cover && <button className="text-button remove-cover" onClick={() => updateTag(entry.id, 'cover', null)}><X size={13} />{t('removeCover')}</button>}
+                        <div className="file-title-block">
+                          <h3 title={entry.file.name}>{entry.file.name}</h3>
+                          <div className="file-meta">
+                            <span className="format-chip">
+                              {entry.inspection?.format.toUpperCase() ?? 'AUDIO'}
+                            </span>
+                            {entry.inspection && <span>{formatBytes(entry.file.size)}</span>}
+                            {entry.inspection && <span>{formatDuration(entry.inspection.duration)}</span>}
+                            {entry.inspection && (
+                              <AudioSummary inspection={entry.inspection} language={language} t={t} />
+                            )}
                           </div>
-                        </fieldset>
+                        </div>
                       </div>
-                      <div className="card-actions">
-                        {entry.cleaned && <span className="success-label"><Check size={14} />{language === 'nl' ? 'Resultaat gecontroleerd' : 'Output verified'}</span>}
-                        <button className="primary-button clean-button" disabled={entry.working || entry.cleaning || !entry.tags} onClick={() => void cleanEntry(entry)}>
-                          {entry.cleaning ? <span className="spinner" /> : entry.cleaned ? <ArrowDownToLine size={16} /> : <Zap size={16} />}
-                          {entry.cleaning ? t('cleaning') : entry.cleaned ? t('cleanAgain') : t('clean')}
+                      <div className="file-status">
+                        {entry.working ? (
+                          <>
+                            <span className="spinner" />
+                            {t('working')}
+                          </>
+                        ) : entry.error ? (
+                          <span className="status-error">{t('failed')}</span>
+                        ) : entry.cleaned ? (
+                          <span className="status-done">
+                            <Check size={14} />
+                            {isNl ? 'Ge-untagged & Opgeslagen' : 'Untagged & Saved'}
+                          </span>
+                        ) : (
+                          <span className="status-ready">
+                            <span />
+                            {isNl ? 'Klaar (1 credit)' : 'Ready (1 credit)'}
+                          </span>
+                        )}
+                        <button
+                          className="remove-file"
+                          onClick={() =>
+                            setEntries((current) => current.filter(({ id }) => id !== entry.id))
+                          }
+                          aria-label={t('remove')}
+                          title={t('remove')}
+                        >
+                          <X size={16} />
                         </button>
                       </div>
-                    </section>
+                    </div>
 
-                    {entry.result && (
-                      <section className="metadata-section result-section">
-                        <div className="section-title-line"><h4><span className="section-icon result-icon"><Check size={15} /></span>{t('result')} <span className="subtle-count">{entry.result.items.length}</span></h4><span className="result-proof"><Check size={13} />{language === 'nl' ? 'Opnieuw gecontroleerd' : 'Re-inspected'}</span></div>
-                        <div className="result-tags">{entry.result.items.map((item, index) => <span className="result-tag" key={`${item.id}-${index}`}><b>{item.id}</b><span>{item.value.length > 55 ? `${item.value.slice(0, 55)}...` : item.value}</span></span>)}</div>
-                      </section>
+                    {entry.analyzing ? (
+                      <div className="analysis-strip">
+                        <div className="analysis-left">
+                          <span className="analysis-brand">
+                            <AudioLines size={13} className="spinner" /> Essentia.js
+                          </span>
+                          <span className="analysis-confidence">{t('analyzing')}</span>
+                        </div>
+                      </div>
+                    ) : entry.analysis ? (
+                      <div className="analysis-strip">
+                        <div className="analysis-left">
+                          <span className="analysis-brand">
+                            <AudioLines size={13} /> Essentia.js
+                          </span>
+                          <span className="analysis-pill">
+                            <b>{entry.analysis.bpm}</b> BPM
+                          </span>
+                          <span className="analysis-pill">{entry.analysis.displayKey}</span>
+                          {entry.analysis.danceability !== undefined && (
+                            <span className="analysis-pill">
+                              Dance: {Math.round(entry.analysis.danceability * 100)}%
+                            </span>
+                          )}
+                          <span className="analysis-confidence">
+                            Key: {Math.round(entry.analysis.confidenceKey * 100)}% · BPM:{' '}
+                            {Math.round(entry.analysis.confidenceBpm * 100)}%
+                          </span>
+                        </div>
+                        <div>
+                          {entry.tags &&
+                          (entry.tags.bpm !== String(entry.analysis.bpm) ||
+                            entry.tags.initialkey !== entry.analysis.standardKey) ? (
+                            <button
+                              className="text-button analysis-btn"
+                              onClick={() => applyAnalysis(entry)}
+                            >
+                              <Check size={12} />
+                              {t('applyAnalysis')}
+                            </button>
+                          ) : (
+                            <span className="success-label">
+                              <Check size={12} />
+                              {t('analysisDone')}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {entry.local && (
+                      <div className="local-note">
+                        <Zap size={13} />
+                        {t('local')}
+                      </div>
                     )}
-                  </>
+                    {entry.error && (
+                      <div
+                        className="error-note"
+                        style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}
+                      >
+                        <span>{entry.error}</span>
+                        {credits < 1 && (
+                          <button
+                            type="button"
+                            className="text-button"
+                            onClick={() => navigate('dashboard', 'credits')}
+                          >
+                            <Coins size={12} />
+                            <span>{isNl ? 'Koop Credits' : 'Buy Credits'}</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {entry.analysisError && (
+                      <div
+                        className="error-note"
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '8px',
+                        }}
+                      >
+                        <span>
+                          {isNl
+                            ? `Analyse mislukt: ${entry.analysisError}`
+                            : `Analysis failed: ${entry.analysisError}`}
+                        </span>
+                        <button
+                          className="text-button"
+                          style={{ height: '24px', padding: '0 6px' }}
+                          onClick={() => void runAnalysis(entry, false)}
+                        >
+                          {isNl ? 'Opnieuw' : 'Retry'}
+                        </button>
+                      </div>
+                    )}
+
+                    {entry.inspection && (
+                      <>
+                        <section className="metadata-section found-section">
+                          <div className="section-title-line">
+                            <h4>
+                              <span className="section-icon">
+                                <AudioLines size={15} />
+                              </span>
+                              {t('found')}{' '}
+                              <span className="subtle-count">{entry.inspection.items.length}</span>
+                            </h4>
+                            {entry.inspection.suno?.id && (
+                              <span className="ai-badge">
+                                <FileAudio2 size={12} />
+                                {t('aiSuno')}
+                              </span>
+                            )}
+                          </div>
+                          {entry.inspection.items.length === 0 ? (
+                            <p className="no-metadata">{t('noMetadata')}</p>
+                          ) : (
+                            <div className="table-wrap">
+                              <table className="metadata-table">
+                                <thead>
+                                  <tr>
+                                    <th>{t('container')}</th>
+                                    <th>{t('id')}</th>
+                                    <th>{t('field')}</th>
+                                    <th>{t('value')}</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {entry.inspection.items.map((item, index) => {
+                                    const isSuno = /suno|made with/i.test(item.value)
+                                    const isWoas = item.id === 'WOAS' || item.id === 'WAS'
+                                    const long = item.value.length > 170
+                                    return (
+                                      <tr
+                                        key={`${item.id}-${index}`}
+                                        className={isSuno || isWoas ? 'suno-row' : ''}
+                                      >
+                                        <td>
+                                          <span className="container-chip">{item.container}</span>
+                                        </td>
+                                        <td>
+                                          <code>{item.id}</code>
+                                        </td>
+                                        <td>{metadataLabel(language, item.label)}</td>
+                                        <td>
+                                          {long ? (
+                                            <details className="long-value">
+                                              <summary>
+                                                {metadataValue(language, item.value.slice(0, 130))}...
+                                                <ChevronDown size={13} />
+                                              </summary>
+                                              <p>{metadataValue(language, item.value)}</p>
+                                            </details>
+                                          ) : (
+                                            <span className="metadata-value">
+                                              {metadataValue(language, item.value)}
+                                            </span>
+                                          )}
+                                          {isSuno && <span className="inline-ai">{t('aiSuno')}</span>}
+                                          {(isWoas || isSuno) && (
+                                            <span
+                                              className="inline-clean-hint"
+                                              title={
+                                                isNl
+                                                  ? 'Wordt in de bounce vervangen door jouw ingestelde profielwaarde'
+                                                  : 'Replaced in bounce by your configured profile'
+                                              }
+                                            >
+                                              <Check size={10} /> {t('willBeCleaned')}
+                                            </span>
+                                          )}
+                                        </td>
+                                      </tr>
+                                    )
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </section>
+
+                        <section className="metadata-section edit-section">
+                          <div className="section-title-line edit-heading">
+                            <h4>
+                              <span className="section-icon">
+                                <Settings2 size={15} />
+                              </span>
+                              {t('newTags')}
+                            </h4>
+                            <div style={{ display: 'flex', gap: '8px' }}>
+                              <button
+                                className="text-button"
+                                onClick={() => void runAnalysis(entry, false)}
+                                disabled={entry.analyzing}
+                              >
+                                <AudioLines size={14} />
+                                {t('analyze')}
+                              </button>
+                              {entries.length > 1 && (
+                                <button className="text-button" onClick={() => applyShared(entry)}>
+                                  <Zap size={14} />
+                                  {t('applyAll')}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="tag-groups">
+                            {groups.map((group) => (
+                              <fieldset className="tag-group" key={group}>
+                                <legend>{groupName(language, group)}</legend>
+                                <div className="field-grid">
+                                  {TAG_FIELDS.filter((field) => field.group === group).map(
+                                    ({ key }) => {
+                                      const currentValue = entry.tags?.[key]
+                                      const multiline = key === 'lyrics' || key === 'comment'
+                                      return (
+                                        <label
+                                          className={`form-field ${multiline ? 'wide-field' : ''}`}
+                                          key={key}
+                                        >
+                                          <span>{fieldName(language, key)}</span>
+                                          {multiline ? (
+                                            <textarea
+                                              rows={key === 'lyrics' ? 4 : 2}
+                                              value={typeof currentValue === 'string' ? currentValue : ''}
+                                              onChange={(event) =>
+                                                updateTag(entry.id, key, event.target.value)
+                                              }
+                                            />
+                                          ) : (
+                                            <input
+                                              type="text"
+                                              value={typeof currentValue === 'string' ? currentValue : ''}
+                                              onChange={(event) =>
+                                                updateTag(entry.id, key, event.target.value)
+                                              }
+                                            />
+                                          )}
+                                        </label>
+                                      )
+                                    },
+                                  )}
+                                </div>
+                              </fieldset>
+                            ))}
+                            <fieldset className="tag-group cover-group">
+                              <legend>{t('cover')}</legend>
+                              <div className="cover-control">
+                                <label className="cover-picker">
+                                  <Upload size={15} />
+                                  <span>{t('cover')}</span>
+                                  <input
+                                    type="file"
+                                    accept="image/jpeg,image/png"
+                                    hidden
+                                    onChange={(event) => {
+                                      void handleCover(entry.id, event.target.files?.[0])
+                                      event.target.value = ''
+                                    }}
+                                  />
+                                </label>
+                                <span>
+                                  {entry.tags?.cover ? entry.tags.cover.mime : t('coverHint')}
+                                </span>
+                                {entry.tags?.cover && (
+                                  <button
+                                    className="text-button remove-cover"
+                                    onClick={() => updateTag(entry.id, 'cover', null)}
+                                  >
+                                    <X size={13} />
+                                    {t('removeCover')}
+                                  </button>
+                                )}
+                              </div>
+                            </fieldset>
+                          </div>
+
+                          <div className="card-actions">
+                            {entry.cleaned && (
+                              <button
+                                type="button"
+                                className="soft-button"
+                                onClick={() => navigate('dashboard', 'untagged')}
+                              >
+                                <Library size={15} />
+                                <span>
+                                  {isNl ? 'Bekijk in Untagged bibliotheek' : 'View in Untagged library'}
+                                </span>
+                              </button>
+                            )}
+                            <button
+                              className="primary-button clean-button"
+                              disabled={entry.working || entry.cleaning || !entry.tags}
+                              onClick={() => void cleanEntry(entry)}
+                            >
+                              {entry.cleaning ? (
+                                <span className="spinner" />
+                              ) : entry.cleaned ? (
+                                <ArrowDownToLine size={16} />
+                              ) : (
+                                <Zap size={16} />
+                              )}
+                              <span>
+                                {entry.cleaning
+                                  ? t('cleaning')
+                                  : entry.cleaned
+                                    ? `${t('cleanAgain')} (1 credit)`
+                                    : `${t('clean')} (1 credit)`}
+                              </span>
+                            </button>
+                          </div>
+                        </section>
+
+                        {entry.result && (
+                          <section className="metadata-section result-section">
+                            <div className="section-title-line">
+                              <h4>
+                                <span className="section-icon result-icon">
+                                  <Check size={15} />
+                                </span>
+                                {t('result')}{' '}
+                                <span className="subtle-count">{entry.result.items.length}</span>
+                              </h4>
+                              <span className="result-proof">
+                                <Check size={13} />
+                                {isNl
+                                  ? 'Opnieuw gecontroleerd & opgeslagen in Untagged'
+                                  : 'Re-inspected & saved to Untagged'}
+                              </span>
+                            </div>
+                            <div className="result-tags">
+                              {entry.result.items.map((item, index) => (
+                                <span className="result-tag" key={`${item.id}-${index}`}>
+                                  <b>{item.id}</b>
+                                  <span>
+                                    {item.value.length > 55
+                                      ? `${item.value.slice(0, 55)}...`
+                                      : item.value}
+                                  </span>
+                                </span>
+                              ))}
+                            </div>
+                          </section>
+                        )}
+                      </>
+                    )}
+                  </article>
+                ))}
+                {readyCount > 0 && (
+                  <div className="ready-footer">
+                    <Check size={15} />
+                    {readyCount} {isNl ? 'bestand(en) klaar & opgeslagen in Untagged' : 'file(s) ready & saved to Untagged'}
+                  </div>
                 )}
-              </article>
-            ))}
-            {readyCount > 0 && <div className="ready-footer"><Check size={15} />{readyCount} {language === 'nl' ? 'bestand(en) klaar' : 'file(s) ready'}</div>}
-          </section>
+              </section>
+            )}
+          </>
+        )}
+
+        {/* Tab 2: Untagged Library */}
+        {activeTab === 'untagged' && (
+          <UntaggedLibraryView
+            user={user}
+            tracks={untaggedTracks}
+            language={language}
+            onTracksChanged={() => void refreshAccountLibrary(user.uid)}
+            onGoToStudio={() => navigate('dashboard', 'studio')}
+            onToast={showToast}
+          />
+        )}
+
+        {/* Tab 3: Credits & Shop */}
+        {activeTab === 'credits' && (
+          <CreditsShopView
+            user={user}
+            credits={credits}
+            totalUntagged={totalUntagged}
+            transactions={transactions}
+            language={language}
+            onPurchaseSuccess={(newBalance, tx) => {
+              setCredits(newBalance)
+              setTransactions((prev) => [tx, ...prev])
+              setInsufficientCreditsPrompt(false)
+            }}
+            onToast={showToast}
+          />
+        )}
+
+        {/* Tab 4: Profile Defaults */}
+        {activeTab === 'profile' && (
+          <ProfileDefaultsView
+            profile={profile}
+            userEmail={user.email || undefined}
+            language={language}
+            onSaveProfile={saveProfile}
+          />
         )}
       </main>
 
       <footer className="footer">
-        <a className="footer-brand" href="https://www.jamaldrenthe.com" target="_blank" rel="noreferrer"><img src={logo} alt="JD" /><span>{t('footerBrand')}</span></a>
-        <p><span className="privacy-dot" />{t('footerPrivacy')}</p>
-        <a className="footer-link" href="https://www.jamaldrenthe.com" target="_blank" rel="noreferrer">jamaldrenthe.com <Globe2 size={13} /></a>
+        <a
+          className="footer-brand"
+          href="https://www.jamaldrenthe.com"
+          target="_blank"
+          rel="noreferrer"
+        >
+          <img src={logo} alt="JD" />
+          <span>{t('footerBrand')}</span>
+        </a>
+        <p>
+          <span className="privacy-dot" />
+          {isNl
+            ? '100% bit-perfecte audioverwerking in de browser + veilige opslag in jouw persoonlijke Untagged bibliotheek.'
+            : '100% bit-perfect in-browser audio processing + secure storage in your personal Untagged library.'}
+        </p>
+        <a
+          className="footer-link"
+          href="https://www.jamaldrenthe.com"
+          target="_blank"
+          rel="noreferrer"
+        >
+          jamaldrenthe.com <Globe2 size={13} />
+        </a>
       </footer>
 
-      {showProfile && <ProfileModal initial={profile} language={language} onClose={() => setShowProfile(false)} onSave={(next) => void saveProfile(next)} />}
-      {showAuth && <AuthModal language={language} onClose={() => setShowAuth(false)} onLogin={() => setShowAuth(false)} />}
-      {toast && <div className="toast"><Check size={15} />{toast}</div>}
+      {toast && (
+        <div className="toast">
+          <Check size={15} />
+          {toast}
+        </div>
+      )}
     </div>
   )
 }
 
 function formatBytes(bytes: number): string {
-  return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`
+  return bytes >= 1024 * 1024
+    ? `${(bytes / 1024 / 1024).toFixed(1)} MB`
+    : `${Math.round(bytes / 1024)} KB`
 }
 
-function AudioSummary({ inspection, language, t }: { inspection: Inspection; language: Language; t: (key: Parameters<typeof translate>[1]) => string }) {
+function AudioSummary({
+  inspection,
+  language,
+  t,
+}: {
+  inspection: Inspection
+  language: Language
+  t: (key: Parameters<typeof translate>[1]) => string
+}) {
   const parts = [
     inspection.audio.codec
-      ? language === 'nl' && inspection.audio.codec === 'IEEE float' ? 'IEEE zwevendekomma' : inspection.audio.codec.replace('WAVE codec', language === 'nl' ? 'WAVE-codec' : 'WAVE codec')
-      : inspection.audio.bitrate ? `${Math.round(inspection.audio.bitrate / 1000)} kbps` : '',
+      ? language === 'nl' && inspection.audio.codec === 'IEEE float'
+        ? 'IEEE zwevendekomma'
+        : inspection.audio.codec.replace(
+            'WAVE codec',
+            language === 'nl' ? 'WAVE-codec' : 'WAVE codec',
+          )
+      : inspection.audio.bitrate
+        ? `${Math.round(inspection.audio.bitrate / 1000)} kbps`
+        : '',
     inspection.audio.samplerate ? `${(inspection.audio.samplerate / 1000).toFixed(1)} kHz` : '',
-    inspection.audio.channels ? `${inspection.audio.channels} ${t('channels').toLowerCase()}` : '',
-    inspection.audio.bitsPerSample ? `${inspection.audio.bitsPerSample} ${t('bits').toLowerCase()}` : '',
+    inspection.audio.channels
+      ? `${inspection.audio.channels} ${t('channels').toLowerCase()}`
+      : '',
+    inspection.audio.bitsPerSample
+      ? `${inspection.audio.bitsPerSample} ${t('bits').toLowerCase()}`
+      : '',
   ].filter(Boolean)
-  return parts.length ? <span className="audio-details" title={`${t('audioInfo')}: ${parts.join(', ')}`}>{parts.join(' · ')}</span> : null
-}
-
-function ProfileModal({ initial, language, onClose, onSave }: {
-  initial: Profile
-  language: Language
-  onClose: () => void
-  onSave: (profile: Profile) => void
-}) {
-  const [draft, setDraft] = useState<Profile>(initial)
-  const t = (key: Parameters<typeof translate>[1]) => translate(language, key)
-  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
-    <section className="modal profile-modal" role="dialog" aria-modal="true" aria-labelledby="profile-title">
-      <div className="modal-heading"><div><span className="section-eyebrow">{language === 'nl' ? 'JOUW STANDAARDEN' : 'YOUR DEFAULTS'}</span><h2 id="profile-title">{t('profileTitle')}</h2><p>{t('profileIntro')}</p></div><button className="icon-button" onClick={onClose} aria-label={t('close')}><X size={18} /></button></div>
-      <div className="profile-grid">
-        {PROFILE_FIELDS.map(({ key }) => <label className="form-field" key={key}><span>{fieldName(language, key)}</span><input value={String(draft[key as keyof Profile] ?? '')} onChange={(event) => setDraft((current) => ({ ...current, [key]: event.target.value }))} /></label>)}
-      </div>
-      <div className="modal-actions"><button className="soft-button" onClick={onClose}>{t('cancel')}</button><button className="primary-button" onClick={() => onSave(draft)}><Check size={15} />{t('save')}</button></div>
-    </section>
-  </div>
-}
-
-function AuthModal({ language, onClose, onLogin }: { language: Language; onClose: () => void; onLogin: () => void }) {
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [creating, setCreating] = useState(false)
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const t = (key: Parameters<typeof translate>[1]) => translate(language, key)
-  const submit = async () => {
-    if (!email || !password || !auth) {
-      setError(t('loginRequired'))
-      return
-    }
-    setBusy(true)
-    setError('')
-    try {
-      if (creating) await createUserWithEmailAndPassword(auth, email, password)
-      else await signInWithEmailAndPassword(auth, email, password)
-      onLogin()
-    } catch {
-      setError(t('loginError'))
-    } finally {
-      setBusy(false)
-    }
-  }
-  const google = async () => {
-    if (!auth) return
-    setBusy(true)
-    setError('')
-    try {
-      await signInWithPopup(auth, googleProvider)
-      onLogin()
-    } catch {
-      setError(t('loginError'))
-    } finally {
-      setBusy(false)
-    }
-  }
-  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
-    <section className="modal auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title">
-      <div className="modal-heading"><div><span className="section-eyebrow">{language === 'nl' ? 'PRIVÉ PROFIEL' : 'PRIVATE PROFILE'}</span><h2 id="auth-title">{t('login')}</h2></div><button className="icon-button" onClick={onClose} aria-label={t('close')}><X size={18} /></button></div>
-      <p className="auth-description">{t('authCloud')}</p>
-      <button className="google-button" onClick={() => void google()} disabled={busy}><span className="google-g">G</span>{t('googleLogin')}</button>
-      <div className="auth-divider"><span>{language === 'nl' ? 'of met e-mail' : 'or with email'}</span></div>
-      <label className="form-field"><span>{t('email')}</span><input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
-      <label className="form-field"><span>{t('password')}</span><input type="password" autoComplete={creating ? 'new-password' : 'current-password'} value={password} onChange={(event) => setPassword(event.target.value)} /></label>
-      {error && <p className="auth-error">{error}</p>}
-      <button className="primary-button auth-submit" onClick={() => void submit()} disabled={busy}>{busy ? <span className="spinner" /> : <LogIn size={15} />}{creating ? t('register') : t('emailLogin')}</button>
-      <button className="auth-switch" onClick={() => { setCreating((current) => !current); setError('') }}>{creating ? t('switchLogin') : t('switchRegister')}</button>
-      <p className="auth-local-note">{t('authLocal')}</p>
-    </section>
-  </div>
+  return parts.length ? (
+    <span className="audio-details" title={`${t('audioInfo')}: ${parts.join(', ')}`}>
+      {parts.join(' · ')}
+    </span>
+  ) : null
 }
 
 export default App
