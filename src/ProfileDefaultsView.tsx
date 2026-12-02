@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
+import { motion } from 'framer-motion'
 import { Check, RotateCcw, Settings2, ShieldCheck, UserCheck } from 'lucide-react'
 import { DEFAULT_PROFILE, PROFILE_FIELDS, type Profile } from './lib/untag'
 import { fieldName, groupName, translate, type Language } from './translations'
+import { StaggerGroup, StaggerItem, studioSpring } from './components/MotionPrimitives'
 
 interface ProfileDefaultsViewProps {
   profile: Profile
@@ -37,7 +39,12 @@ export function ProfileDefaultsView({
   }
 
   return (
-    <section className="dashboard-section">
+    <motion.section
+      className="dashboard-section"
+      initial={{ opacity: 0, y: 14 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={studioSpring}
+    >
       <div className="dashboard-page-header">
         <div>
           <div className="section-eyebrow">
@@ -52,35 +59,37 @@ export function ProfileDefaultsView({
         </div>
 
         <div className="batch-actions">
-          <button
+          <motion.button
             type="button"
+            whileTap={{ scale: 0.97 }}
             className="soft-button"
             onClick={() => setDraft(DEFAULT_PROFILE)}
           >
             <RotateCcw size={15} />
-            <span>{isNl ? 'Reset naar standaard' : 'Reset defaults'}</span>
-          </button>
-          <button
+            <span>{isNl ? 'Reset standaard' : 'Reset defaults'}</span>
+          </motion.button>
+          <motion.button
             type="button"
+            whileTap={{ scale: 0.97 }}
             className="primary-button"
             onClick={() => void handleSave()}
             disabled={saving}
           >
             {saving ? <span className="spinner" /> : <Check size={16} />}
             <span>{t('save')}</span>
-          </button>
+          </motion.button>
         </div>
       </div>
 
       {userEmail && (
         <div className="payment-modular-banner" style={{ marginBottom: '18px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <UserCheck size={17} className="text-mint" />
+          <div className="payment-modular-inner">
+            <UserCheck size={18} className="text-mint shrink-0" />
             <div>
               <strong>
                 {isNl ? 'Gekoppeld Cloud Profiel:' : 'Connected Cloud Profile:'} {userEmail}
               </strong>
-              <p style={{ margin: '2px 0 0', fontSize: '11px', color: 'var(--muted)' }}>
+              <p style={{ margin: '3px 0 0', fontSize: '12px', color: 'var(--muted)' }}>
                 {isNl
                   ? 'Jouw profielstandaarden worden veilig gesynchroniseerd met Firestore onder jouw account.'
                   : 'Your profile defaults are securely synced with Firestore under your account.'}
@@ -90,50 +99,51 @@ export function ProfileDefaultsView({
         </div>
       )}
 
-      <div className="file-card" style={{ padding: '20px' }}>
-        <div className="tag-groups">
+      <div className="file-card profile-editor-card">
+        <StaggerGroup inView={false} className="tag-groups">
           {profileGroups.map((group) => (
-            <fieldset className="tag-group" key={group}>
-              <legend>{groupName(language, group)}</legend>
-              <div className="field-grid">
-                {PROFILE_FIELDS.filter((f) => f.group === group).map(({ key }) => (
-                  <label
-                    className={`form-field ${key === 'comment' || key === 'website' || key === 'audio_source_url' ? 'wide-field' : ''}`}
-                    key={key}
-                  >
-                    <span>{fieldName(language, key)}</span>
-                    <input
-                      type="text"
-                      value={String(draft[key as keyof Profile] ?? '')}
-                      onChange={(e) =>
-                        setDraft((curr) => ({ ...curr, [key]: e.target.value }))
-                      }
-                    />
-                  </label>
-                ))}
-              </div>
-            </fieldset>
+            <StaggerItem key={group}>
+              <fieldset className="tag-group h-full">
+                <legend>{groupName(language, group)}</legend>
+                <div className="field-grid">
+                  {PROFILE_FIELDS.filter((f) => f.group === group).map(({ key }) => (
+                    <label
+                      className={`form-field ${key === 'comment' || key === 'website' || key === 'audio_source_url' ? 'wide-field' : ''}`}
+                      key={key}
+                    >
+                      <span>{fieldName(language, key)}</span>
+                      <input
+                        type="text"
+                        value={String(draft[key as keyof Profile] ?? '')}
+                        onChange={(e) => setDraft((curr) => ({ ...curr, [key]: e.target.value }))}
+                      />
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            </StaggerItem>
           ))}
-        </div>
+        </StaggerGroup>
 
-        <div className="card-actions" style={{ marginTop: '18px', justifyContent: 'space-between' }}>
+        <div className="card-actions profile-footer-actions">
           <span className="success-label">
             <ShieldCheck size={14} />
             {isNl
               ? 'Automatisch toegepast op alle nieuwe uploads in de Studio'
               : 'Automatically applied to all new uploads in the Studio'}
           </span>
-          <button
+          <motion.button
             type="button"
+            whileTap={{ scale: 0.97 }}
             className="primary-button clean-button"
             onClick={() => void handleSave()}
             disabled={saving}
           >
             {saving ? <span className="spinner" /> : <Settings2 size={16} />}
             <span>{t('save')}</span>
-          </button>
+          </motion.button>
         </div>
       </div>
-    </section>
+    </motion.section>
   )
 }

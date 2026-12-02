@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { motion } from 'framer-motion'
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -17,6 +18,13 @@ import {
   type CreditTransaction,
 } from './lib/untag/account'
 import type { Language } from './translations'
+import {
+  StaggerGroup,
+  StaggerItem,
+  TiltSurface,
+  snappySpring,
+  studioSpring,
+} from './components/MotionPrimitives'
 
 interface CreditsShopViewProps {
   user: User
@@ -76,7 +84,12 @@ export function CreditsShopView({
   }
 
   return (
-    <section className="dashboard-section">
+    <motion.section
+      className="dashboard-section"
+      initial={{ opacity: 0, y: 14 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={studioSpring}
+    >
       {/* Header & Balance Summary */}
       <div className="dashboard-page-header">
         <div>
@@ -91,7 +104,13 @@ export function CreditsShopView({
           </p>
         </div>
 
-        <div className="credits-balance-hero-card">
+        <motion.div
+          key={credits}
+          initial={{ scale: 0.96 }}
+          animate={{ scale: 1 }}
+          transition={snappySpring}
+          className="credits-balance-hero-card"
+        >
           <div className="balance-card-item">
             <span className="balance-card-label">{isNl ? 'Huidig Saldo' : 'Current Balance'}</span>
             <div className="balance-card-value">
@@ -102,90 +121,95 @@ export function CreditsShopView({
           </div>
           <div className="balance-card-divider" />
           <div className="balance-card-item">
-            <span className="balance-card-label">{isNl ? 'Tracks Ge-untagged' : 'Tracks Untagged'}</span>
+            <span className="balance-card-label">
+              {isNl ? 'Tracks Ge-untagged' : 'Tracks Untagged'}
+            </span>
             <div className="balance-card-value">
               <strong>{totalUntagged}</strong>
               <span>tracks</span>
             </div>
           </div>
-        </div>
+        </motion.div>
       </div>
 
-      {/* 3 Credit Packages Grid */}
-      <div className="credits-packages-grid">
+      {/* 3 Credit Packages Grid (1-col Mobile -> 2-col Tablet -> 3-col Desktop) */}
+      <StaggerGroup inView={false} className="credits-packages-grid">
         {CREDIT_PACKAGES.map((pkg) => {
           const isBuying = buyingId === pkg.id
           const features = isNl ? pkg.featuresNl : pkg.featuresEn
 
           return (
-            <article
-              key={pkg.id}
-              className={`credit-package-card ${pkg.popular ? 'is-popular' : ''}`}
-            >
-              {pkg.popular && (
-                <div className="popular-package-ribbon">
-                  <Zap size={12} />
-                  <span>{isNl ? 'MEEST GEKOZEN' : 'MOST POPULAR'}</span>
-                </div>
-              )}
-
-              <div className="package-header">
-                <span className="package-name">{isNl ? pkg.nameNl : pkg.nameEn}</span>
-                <div className="package-credits-badge">
-                  <Coins size={15} />
-                  <span>{pkg.credits} Credits</span>
-                </div>
-              </div>
-
-              <p className="package-tagline">{isNl ? pkg.taglineNl : pkg.taglineEn}</p>
-
-              <div className="package-price-block">
-                <div className="package-price">
-                  € {pkg.priceEur.toFixed(2).replace('.', isNl ? ',' : '.')}
-                </div>
-                <span className="package-per-credit">
-                  {pkg.perCreditEur} {isNl ? 'per track • eenmalig' : 'per track • one-off'}
-                </span>
-              </div>
-
-              <ul className="package-features-list">
-                {features.map((feat, idx) => (
-                  <li key={idx}>
-                    <Check size={15} className="text-mint" />
-                    <span>{feat}</span>
-                  </li>
-                ))}
-              </ul>
-
-              <button
-                type="button"
-                className={pkg.popular ? 'primary-button package-buy-btn' : 'soft-button package-buy-btn'}
-                onClick={() => void handleBuyPackage(pkg)}
-                disabled={isBuying || buyingId !== null}
+            <StaggerItem key={pkg.id}>
+              <TiltSurface
+                maxTilt={4}
+                className={`credit-package-card h-full ${pkg.popular ? 'is-popular' : ''}`}
               >
-                {isBuying ? <span className="spinner" /> : <CreditCard size={16} />}
-                <span>
-                  {isNl
-                    ? `Koop ${pkg.credits} Credits`
-                    : `Buy ${pkg.credits} Credits`}
-                </span>
-              </button>
-            </article>
+                {pkg.popular && (
+                  <div className="popular-package-ribbon">
+                    <Zap size={12} />
+                    <span>{isNl ? 'MEEST GEKOZEN' : 'MOST POPULAR'}</span>
+                  </div>
+                )}
+
+                <div className="package-header">
+                  <span className="package-name">{isNl ? pkg.nameNl : pkg.nameEn}</span>
+                  <div className="package-credits-badge">
+                    <Coins size={15} />
+                    <span>{pkg.credits} Credits</span>
+                  </div>
+                </div>
+
+                <p className="package-tagline">{isNl ? pkg.taglineNl : pkg.taglineEn}</p>
+
+                <div className="package-price-block">
+                  <div className="package-price">
+                    € {pkg.priceEur.toFixed(2).replace('.', isNl ? ',' : '.')}
+                  </div>
+                  <span className="package-per-credit">
+                    {pkg.perCreditEur} {isNl ? 'per track • eenmalig' : 'per track • one-off'}
+                  </span>
+                </div>
+
+                <ul className="package-features-list">
+                  {features.map((feat, idx) => (
+                    <li key={idx}>
+                      <Check size={15} className="text-mint" />
+                      <span>{feat}</span>
+                    </li>
+                  ))}
+                </ul>
+
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.97 }}
+                  className={
+                    pkg.popular ? 'primary-button package-buy-btn' : 'soft-button package-buy-btn'
+                  }
+                  onClick={() => void handleBuyPackage(pkg)}
+                  disabled={isBuying || buyingId !== null}
+                >
+                  {isBuying ? <span className="spinner" /> : <CreditCard size={16} />}
+                  <span>
+                    {isNl ? `Koop ${pkg.credits} Credits` : `Buy ${pkg.credits} Credits`}
+                  </span>
+                </motion.button>
+              </TiltSurface>
+            </StaggerItem>
           )
         })}
-      </div>
+      </StaggerGroup>
 
       {/* Modular Payment Info Note */}
       <div className="payment-modular-banner">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <ShieldCheck size={18} className="text-mint" />
+        <div className="payment-modular-inner">
+          <ShieldCheck size={18} className="text-mint shrink-0" />
           <div>
             <strong>
               {isNl
                 ? 'Directe Credit Bijschrijving & Veilige Firestore Transactielog'
                 : 'Instant Credit Top-Up & Verified Firestore Transaction Log'}
             </strong>
-            <p style={{ margin: '2px 0 0', fontSize: '11px', color: 'var(--muted)' }}>
+            <p style={{ margin: '3px 0 0', fontSize: '12px', color: 'var(--muted)' }}>
               {isNl
                 ? 'Credits worden atomair op je account bijgeschreven en vastgelegd in Firestore. Klaar voor iDEAL / Bancontact / Creditcard via Stripe of Mollie.'
                 : 'Credits are atomically added to your account and recorded in Firestore. Ready for iDEAL / Bancontact / Card checkout via Stripe or Mollie.'}
@@ -250,6 +274,6 @@ export function CreditsShopView({
           </div>
         )}
       </div>
-    </section>
+    </motion.section>
   )
 }

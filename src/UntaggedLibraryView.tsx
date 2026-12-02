@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowDownToLine,
   AudioLines,
   Calendar,
   Check,
   ChevronDown,
-  ChevronUp,
   Cloud,
   FileAudio2,
   FolderArchive,
@@ -26,6 +26,12 @@ import {
   type UntaggedTrackRecord,
 } from './lib/untag/account'
 import { fieldName, metadataLabel, type Language } from './translations'
+import {
+  CollapsePanel,
+  SonicWaveBars,
+  snappySpring,
+  studioSpring,
+} from './components/MotionPrimitives'
 
 interface UntaggedLibraryViewProps {
   user: User
@@ -37,7 +43,9 @@ interface UntaggedLibraryViewProps {
 }
 
 function formatBytes(bytes: number): string {
-  return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
+  return bytes >= 1024 * 1024
+    ? `${(bytes / 1024 / 1024).toFixed(1)} MB`
+    : `${Math.max(1, Math.round(bytes / 1024))} KB`
 }
 
 function formatDate(iso: string, isNl: boolean): string {
@@ -138,7 +146,6 @@ export function UntaggedLibraryView({
         return
       }
 
-      // Pause any currently playing track
       if (playingTrackId && audioRefs.current[playingTrackId]) {
         audioRefs.current[playingTrackId]?.pause()
       }
@@ -151,7 +158,7 @@ export function UntaggedLibraryView({
           if (el.src !== url) el.src = url
           void el.play()
         }
-      }, 40)
+      }, 45)
     } catch {
       onToast(
         isNl
@@ -223,7 +230,12 @@ export function UntaggedLibraryView({
   const selectedCount = filteredTracks.filter((t) => selectedIds[t.id]).length
 
   return (
-    <section className="dashboard-section">
+    <motion.section
+      className="dashboard-section"
+      initial={{ opacity: 0, y: 14 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={studioSpring}
+    >
       <div className="dashboard-page-header">
         <div>
           <div className="section-eyebrow">
@@ -241,12 +253,19 @@ export function UntaggedLibraryView({
         </div>
 
         <div className="batch-actions">
-          <button className="soft-button" onClick={onGoToStudio}>
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.97 }}
+            className="soft-button"
+            onClick={onGoToStudio}
+          >
             <Plus size={15} />
-            <span>{isNl ? 'Nieuwe track untaggen' : 'Untag new track'}</span>
-          </button>
+            <span>{isNl ? 'Nieuwe track' : 'New track'}</span>
+          </motion.button>
           {filteredTracks.length > 0 && (
-            <button
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.97 }}
               className="primary-button zip-button"
               onClick={() => void handleDownloadZip()}
               disabled={zipBusy}
@@ -255,18 +274,18 @@ export function UntaggedLibraryView({
               <span>
                 {selectedCount > 0
                   ? isNl
-                    ? `Download selectie (${selectedCount}) als ZIP`
-                    : `Download selected (${selectedCount}) as ZIP`
+                    ? `ZIP (${selectedCount})`
+                    : `ZIP (${selectedCount})`
                   : isNl
-                    ? 'Alles downloaden als ZIP'
-                    : 'Download all as ZIP'}
+                    ? 'Alles als ZIP'
+                    : 'All as ZIP'}
               </span>
-            </button>
+            </motion.button>
           )}
         </div>
       </div>
 
-      {/* Filter & Search Bar */}
+      {/* Filter & Search Bar with Shared Layout Filter Pill */}
       {tracks.length > 0 && (
         <div className="library-toolbar">
           <div className="library-search">
@@ -283,23 +302,42 @@ export function UntaggedLibraryView({
             />
           </div>
 
-          <div className="library-filter-pills">
-            {(['all', 'mp3', 'wav'] as const).map((fmt) => (
-              <button
-                key={fmt}
-                type="button"
-                className={`library-filter-pill ${formatFilter === fmt ? 'active' : ''}`}
-                onClick={() => setFormatFilter(fmt)}
-              >
-                {fmt === 'all' ? (isNl ? 'Alle formaten' : 'All formats') : fmt.toUpperCase()}
-              </button>
-            ))}
+          <div className="library-filter-pills" role="tablist">
+            {(['all', 'mp3', 'wav'] as const).map((fmt) => {
+              const active = formatFilter === fmt
+              return (
+                <button
+                  key={fmt}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  className={`library-filter-pill ${active ? 'active' : ''}`}
+                  onClick={() => setFormatFilter(fmt)}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="libraryFilterPill"
+                      className="library-filter-pill-bg"
+                      transition={snappySpring}
+                    />
+                  )}
+                  <span className="library-filter-pill-text">
+                    {fmt === 'all' ? (isNl ? 'Alle' : 'All') : fmt.toUpperCase()}
+                  </span>
+                </button>
+              )
+            })}
           </div>
         </div>
       )}
 
       {filteredTracks.length === 0 ? (
-        <div className="library-empty-card">
+        <motion.div
+          className="library-empty-card"
+          initial={{ opacity: 0, scale: 0.98 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={studioSpring}
+        >
           <div className="upload-icon">
             <FileAudio2 size={24} />
           </div>
@@ -322,255 +360,303 @@ export function UntaggedLibraryView({
                 : 'Adjust your search query or format filter to see your tracks.'}
           </p>
           {tracks.length === 0 && (
-            <button className="primary-button" style={{ marginTop: '14px' }} onClick={onGoToStudio}>
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.97 }}
+              className="primary-button"
+              style={{ marginTop: '16px' }}
+              onClick={onGoToStudio}
+            >
               <Plus size={16} />
               <span>{isNl ? 'Open Studio & Untag Track' : 'Open Studio & Untag Track'}</span>
-            </button>
+            </motion.button>
           )}
-        </div>
+        </motion.div>
       ) : (
         <div className="untagged-list">
-          {filteredTracks.map((track) => {
-            const isExpanded = Boolean(expandedIds[track.id])
-            const isSelected = Boolean(selectedIds[track.id])
-            const isPlaying = playingTrackId === track.id
-            const isLoadingAudio = loadingAudioId === track.id
-            const writtenEntries = Object.entries(track.writtenTags || {}).filter(([, val]) => Boolean(val))
+          <AnimatePresence initial={false}>
+            {filteredTracks.map((track) => {
+              const isExpanded = Boolean(expandedIds[track.id])
+              const isSelected = Boolean(selectedIds[track.id])
+              const isPlaying = playingTrackId === track.id
+              const isLoadingAudio = loadingAudioId === track.id
+              const writtenEntries = Object.entries(track.writtenTags || {}).filter(([, val]) =>
+                Boolean(val),
+              )
 
-            return (
-              <article key={track.id} className={`file-card untagged-card ${isSelected ? 'is-selected' : ''}`}>
-                <div className="file-card-header">
-                  <div className="file-heading">
-                    <input
-                      type="checkbox"
-                      className="track-checkbox"
-                      checked={isSelected}
-                      onChange={() => toggleSelect(track.id)}
-                      aria-label={`Select ${track.title}`}
-                    />
-                    <button
-                      type="button"
-                      className={`play-preview-btn ${isPlaying ? 'is-playing' : ''}`}
-                      onClick={() => void handleTogglePlay(track)}
-                      title={isNl ? 'Beluister opgeschoonde audio' : 'Preview cleaned audio'}
-                    >
-                      {isLoadingAudio ? (
-                        <span className="spinner" />
-                      ) : isPlaying ? (
-                        <Pause size={16} />
-                      ) : (
-                        <Play size={16} />
-                      )}
-                    </button>
-
-                    <div className="file-title-block">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <h3 title={track.title || track.cleanFilename} style={{ margin: 0 }}>
-                          {track.title || track.cleanFilename}
-                        </h3>
-                        <span className="artist-badge">{track.artist || 'Jamal Drenthe'}</span>
-                      </div>
-
-                      <div className="file-meta" style={{ marginTop: '6px' }}>
-                        <span className="format-chip">{track.format.toUpperCase()}</span>
-                        <span>{formatBytes(track.sizeBytes)}</span>
-                        {track.duration ? <span>{formatDuration(track.duration)}</span> : null}
-                        {track.bpm && (
-                          <span className="analysis-pill" style={{ padding: '1px 6px', fontSize: '9px' }}>
-                            <b>{track.bpm}</b> BPM
-                          </span>
+              return (
+                <motion.article
+                  layout="position"
+                  key={track.id}
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.97 }}
+                  transition={studioSpring}
+                  className={`file-card untagged-card ${isSelected ? 'is-selected' : ''}`}
+                >
+                  <div className="untagged-card-header">
+                    <div className="untagged-card-main">
+                      <input
+                        type="checkbox"
+                        className="track-checkbox"
+                        checked={isSelected}
+                        onChange={() => toggleSelect(track.id)}
+                        aria-label={`Select ${track.title}`}
+                      />
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.92 }}
+                        className={`play-preview-btn ${isPlaying ? 'is-playing' : ''}`}
+                        onClick={() => void handleTogglePlay(track)}
+                        title={isNl ? 'Beluister opgeschoonde audio' : 'Preview cleaned audio'}
+                      >
+                        {isLoadingAudio ? (
+                          <span className="spinner" />
+                        ) : isPlaying ? (
+                          <Pause size={16} />
+                        ) : (
+                          <Play size={16} />
                         )}
-                        {(track.displayKey || track.initialkey) && (
-                          <span className="analysis-pill" style={{ padding: '1px 6px', fontSize: '9px' }}>
-                            {track.displayKey || track.initialkey}
-                          </span>
-                        )}
-                        <span className="inline-clean-hint" style={{ marginLeft: 0 }}>
-                          <ShieldCheck size={10} />
-                          {track.removedDirtyTagsCount}{' '}
-                          {isNl ? 'vervuilde tags verwijderd' : 'dirty tags removed'}
-                        </span>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                          <Calendar size={10} />
-                          {formatDate(track.createdAt, isNl)}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
+                      </motion.button>
 
-                  <div className="file-status">
-                    <button
-                      type="button"
-                      className="soft-button"
-                      style={{ minHeight: '34px', padding: '0 11px', fontSize: '10px' }}
-                      onClick={() => toggleExpand(track.id)}
-                    >
-                      <span>{isNl ? 'Details & Tags' : 'Details & Tags'}</span>
-                      {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                    </button>
+                      <div className="file-title-block">
+                        <div className="untagged-title-row">
+                          <h3 title={track.title || track.cleanFilename}>
+                            {track.title || track.cleanFilename}
+                          </h3>
+                          <span className="artist-badge">{track.artist || 'Jamal Drenthe'}</span>
+                          {isPlaying && <SonicWaveBars bars={4} />}
+                        </div>
 
-                    <button
-                      type="button"
-                      className="primary-button"
-                      style={{ minHeight: '34px', padding: '0 13px', fontSize: '10px' }}
-                      onClick={() => void handleDownloadTrack(track)}
-                      disabled={downloadingId === track.id}
-                    >
-                      {downloadingId === track.id ? (
-                        <span className="spinner" />
-                      ) : (
-                        <ArrowDownToLine size={14} />
-                      )}
-                      <span>{isNl ? 'Download' : 'Download'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      className="remove-file"
-                      onClick={() => void handleDeleteTrack(track)}
-                      disabled={deletingId === track.id}
-                      title={isNl ? 'Verwijder uit bibliotheek' : 'Remove from library'}
-                    >
-                      {deletingId === track.id ? <span className="spinner" /> : <Trash2 size={15} />}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Built-in Audio Preview Player */}
-                {(isPlaying || audioUrls[track.id]) && (
-                  <div className="library-audio-player-bar">
-                    <div className="player-label">
-                      <Music2 size={13} className="text-mint" />
-                      <span>{track.cleanFilename}</span>
-                    </div>
-                    <audio
-                      ref={(el) => {
-                        audioRefs.current[track.id] = el
-                      }}
-                      src={audioUrls[track.id]}
-                      controls
-                      onPlay={() => setPlayingTrackId(track.id)}
-                      onPause={() => {
-                        if (playingTrackId === track.id) setPlayingTrackId(null)
-                      }}
-                      onEnded={() => {
-                        if (playingTrackId === track.id) setPlayingTrackId(null)
-                      }}
-                      className="native-audio-element"
-                    />
-                  </div>
-                )}
-
-                {/* Expandable Metadata & File Details Panel */}
-                {isExpanded && (
-                  <div className="untagged-details-panel">
-                    <div className="details-summary-grid">
-                      <div className="detail-box">
-                        <span className="detail-label">{isNl ? 'Originele bestandsnaam' : 'Original filename'}</span>
-                        <code>{track.originalFilename}</code>
-                      </div>
-                      <div className="detail-box">
-                        <span className="detail-label">{isNl ? 'Schone bestandsnaam' : 'Clean filename'}</span>
-                        <code className="text-mint">{track.cleanFilename}</code>
-                      </div>
-                      <div className="detail-box">
-                        <span className="detail-label">{isNl ? 'BPM & Toonsoort' : 'BPM & Musical Key'}</span>
-                        <strong>
-                          {track.bpm ? `${track.bpm} BPM` : '—'} •{' '}
-                          {track.displayKey || track.initialkey || '—'}
-                          {track.camelotKey && !track.displayKey?.includes(track.camelotKey)
-                            ? ` (${track.camelotKey})`
-                            : ''}
-                        </strong>
-                      </div>
-                      <div className="detail-box">
-                        <span className="detail-label">{isNl ? 'Audio & Opslag' : 'Audio & Storage'}</span>
-                        <strong>
-                          {track.format.toUpperCase()} • {formatBytes(track.sizeBytes)} •{' '}
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'var(--mint)' }}>
-                            <Cloud size={11} />
-                            {track.storageProvider === 'r2'
-                              ? 'Cloudflare R2 Vault'
-                              : track.storageProvider === 'firebase'
-                                ? 'Firebase Cloud Storage'
-                                : 'Browser Vault'}
-                          </span>
-                        </strong>
-                      </div>
-                    </div>
-
-                    {/* Removed Dirty Tags */}
-                    {track.removedDirtyTags && track.removedDirtyTags.length > 0 && (
-                      <div className="details-subblock">
-                        <h5>
-                          <ShieldCheck size={14} className="text-mint" />
-                          <span>
-                            {isNl
-                              ? `Verwijderde vervuilde & AI-tags (${track.removedDirtyTags.length})`
-                              : `Removed dirty & AI tags (${track.removedDirtyTags.length})`}
-                          </span>
-                        </h5>
-                        <div className="result-tags">
-                          {track.removedDirtyTags.map((dirty, idx) => (
-                            <span key={`${dirty.id}-${idx}`} className="result-tag dirty-removed-tag">
-                              <b>
-                                {dirty.container} · {dirty.id}
-                              </b>
-                              <span>{metadataLabel(language, dirty.label)}: {dirty.value}</span>
+                        <div className="file-meta">
+                          <span className="format-chip">{track.format.toUpperCase()}</span>
+                          <span>{formatBytes(track.sizeBytes)}</span>
+                          {track.duration ? <span>{formatDuration(track.duration)}</span> : null}
+                          {track.bpm && (
+                            <span className="analysis-pill">
+                              <b>{track.bpm}</b> BPM
                             </span>
-                          ))}
+                          )}
+                          {(track.displayKey || track.initialkey) && (
+                            <span className="analysis-pill">
+                              {track.displayKey || track.initialkey}
+                            </span>
+                          )}
+                          <span className="inline-clean-hint" style={{ marginLeft: 0 }}>
+                            <ShieldCheck size={10} />
+                            {track.removedDirtyTagsCount}{' '}
+                            {isNl ? 'tags gewist' : 'tags stripped'}
+                          </span>
+                          <span className="meta-date-inline">
+                            <Calendar size={10} />
+                            {formatDate(track.createdAt, isNl)}
+                          </span>
                         </div>
                       </div>
-                    )}
+                    </div>
 
-                    {/* Written Clean Tags */}
-                    <div className="details-subblock">
-                      <h5>
-                        <AudioLines size={14} className="text-mint" />
-                        <span>
-                          {isNl
-                            ? `Geschreven schone ID3v2.4 / RIFF metadata (${writtenEntries.length})`
-                            : `Written clean ID3v2.4 / RIFF metadata (${writtenEntries.length})`}
-                        </span>
-                      </h5>
-                      <div className="written-tags-grid">
-                        {writtenEntries.map(([key, val]) => (
-                          <div key={key} className="written-tag-cell">
-                            <span className="written-tag-key">{fieldName(language, key)}</span>
-                            <span className="written-tag-val">{val}</span>
+                    <div className="untagged-card-actions">
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.96 }}
+                        className="soft-button untagged-action-btn"
+                        onClick={() => toggleExpand(track.id)}
+                      >
+                        <span>{isNl ? 'Details' : 'Details'}</span>
+                        <motion.span
+                          animate={{ rotate: isExpanded ? 180 : 0 }}
+                          transition={snappySpring}
+                          style={{ display: 'inline-flex' }}
+                        >
+                          <ChevronDown size={14} />
+                        </motion.span>
+                      </motion.button>
+
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.96 }}
+                        className="primary-button untagged-action-btn"
+                        onClick={() => void handleDownloadTrack(track)}
+                        disabled={downloadingId === track.id}
+                      >
+                        {downloadingId === track.id ? (
+                          <span className="spinner" />
+                        ) : (
+                          <ArrowDownToLine size={14} />
+                        )}
+                        <span>Download</span>
+                      </motion.button>
+
+                      <button
+                        type="button"
+                        className="remove-file"
+                        onClick={() => void handleDeleteTrack(track)}
+                        disabled={deletingId === track.id}
+                        title={isNl ? 'Verwijder uit bibliotheek' : 'Remove from library'}
+                      >
+                        {deletingId === track.id ? (
+                          <span className="spinner" />
+                        ) : (
+                          <Trash2 size={15} />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Built-in Audio Preview Player */}
+                  <CollapsePanel isOpen={Boolean(isPlaying || audioUrls[track.id])}>
+                    <div className="library-audio-player-bar">
+                      <div className="player-label">
+                        <Music2 size={13} className="text-mint" />
+                        <span>{track.cleanFilename}</span>
+                      </div>
+                      <audio
+                        ref={(el) => {
+                          audioRefs.current[track.id] = el
+                        }}
+                        src={audioUrls[track.id]}
+                        controls
+                        onPlay={() => setPlayingTrackId(track.id)}
+                        onPause={() => {
+                          if (playingTrackId === track.id) setPlayingTrackId(null)
+                        }}
+                        onEnded={() => {
+                          if (playingTrackId === track.id) setPlayingTrackId(null)
+                        }}
+                        className="native-audio-element"
+                      />
+                    </div>
+                  </CollapsePanel>
+
+                  {/* Expandable Metadata & File Details Panel */}
+                  <CollapsePanel isOpen={isExpanded}>
+                    <div className="untagged-details-panel">
+                      <div className="details-summary-grid">
+                        <div className="detail-box">
+                          <span className="detail-label">
+                            {isNl ? 'Originele bestandsnaam' : 'Original filename'}
+                          </span>
+                          <code>{track.originalFilename}</code>
+                        </div>
+                        <div className="detail-box">
+                          <span className="detail-label">
+                            {isNl ? 'Schone bestandsnaam' : 'Clean filename'}
+                          </span>
+                          <code className="text-mint">{track.cleanFilename}</code>
+                        </div>
+                        <div className="detail-box">
+                          <span className="detail-label">
+                            {isNl ? 'BPM & Toonsoort' : 'BPM & Musical Key'}
+                          </span>
+                          <strong>
+                            {track.bpm ? `${track.bpm} BPM` : '—'} •{' '}
+                            {track.displayKey || track.initialkey || '—'}
+                            {track.camelotKey && !track.displayKey?.includes(track.camelotKey)
+                              ? ` (${track.camelotKey})`
+                              : ''}
+                          </strong>
+                        </div>
+                        <div className="detail-box">
+                          <span className="detail-label">
+                            {isNl ? 'Audio & Opslag' : 'Audio & Storage'}
+                          </span>
+                          <strong>
+                            {track.format.toUpperCase()} • {formatBytes(track.sizeBytes)} •{' '}
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                color: 'var(--mint)',
+                              }}
+                            >
+                              <Cloud size={11} />
+                              {track.storageProvider === 'r2'
+                                ? 'Cloudflare R2 Vault'
+                                : track.storageProvider === 'firebase'
+                                  ? 'Firebase Cloud Storage'
+                                  : 'Browser Vault'}
+                            </span>
+                          </strong>
+                        </div>
+                      </div>
+
+                      {track.removedDirtyTags && track.removedDirtyTags.length > 0 && (
+                        <div className="details-subblock">
+                          <h5>
+                            <ShieldCheck size={14} className="text-mint" />
+                            <span>
+                              {isNl
+                                ? `Verwijderde vervuilde & AI-tags (${track.removedDirtyTags.length})`
+                                : `Removed dirty & AI tags (${track.removedDirtyTags.length})`}
+                            </span>
+                          </h5>
+                          <div className="result-tags">
+                            {track.removedDirtyTags.map((dirty, idx) => (
+                              <span key={`${dirty.id}-${idx}`} className="result-tag dirty-removed-tag">
+                                <b>
+                                  {dirty.container} · {dirty.id}
+                                </b>
+                                <span>
+                                  {metadataLabel(language, dirty.label)}: {dirty.value}
+                                </span>
+                              </span>
+                            ))}
                           </div>
-                        ))}
-                      </div>
-                    </div>
+                        </div>
+                      )}
 
-                    {/* Verified Re-inspected Binary Frames */}
-                    {track.resultItems && track.resultItems.length > 0 && (
                       <div className="details-subblock">
                         <h5>
-                          <Check size={14} className="text-mint" />
+                          <AudioLines size={14} className="text-mint" />
                           <span>
                             {isNl
-                              ? `Bit-perfect geverifieerde container frames (${track.resultItems.length})`
-                              : `Bit-perfect verified container frames (${track.resultItems.length})`}
+                              ? `Geschreven schone ID3v2.4 / RIFF metadata (${writtenEntries.length})`
+                              : `Written clean ID3v2.4 / RIFF metadata (${writtenEntries.length})`}
                           </span>
                         </h5>
-                        <div className="result-tags">
-                          {track.resultItems.map((item, index) => (
-                            <span className="result-tag" key={`${item.id}-${index}`}>
-                              <b>{item.id}</b>
-                              <span>{item.value.length > 65 ? `${item.value.slice(0, 65)}...` : item.value}</span>
-                            </span>
+                        <div className="written-tags-grid">
+                          {writtenEntries.map(([key, val]) => (
+                            <div key={key} className="written-tag-cell">
+                              <span className="written-tag-key">{fieldName(language, key)}</span>
+                              <span className="written-tag-val">{val}</span>
+                            </div>
                           ))}
                         </div>
                       </div>
-                    )}
-                  </div>
-                )}
-              </article>
-            )
-          })}
+
+                      {track.resultItems && track.resultItems.length > 0 && (
+                        <div className="details-subblock">
+                          <h5>
+                            <Check size={14} className="text-mint" />
+                            <span>
+                              {isNl
+                                ? `Bit-perfect geverifieerde container frames (${track.resultItems.length})`
+                                : `Bit-perfect verified container frames (${track.resultItems.length})`}
+                            </span>
+                          </h5>
+                          <div className="result-tags">
+                            {track.resultItems.map((item, index) => (
+                              <span className="result-tag" key={`${item.id}-${index}`}>
+                                <b>{item.id}</b>
+                                <span>
+                                  {item.value.length > 65
+                                    ? `${item.value.slice(0, 65)}...`
+                                    : item.value}
+                                </span>
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </CollapsePanel>
+                </motion.article>
+              )
+            })}
+          </AnimatePresence>
         </div>
       )}
-    </section>
+    </motion.section>
   )
 }

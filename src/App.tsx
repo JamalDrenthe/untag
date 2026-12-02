@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
 import {
   AlertCircle,
   ArrowDownToLine,
-  ArrowLeft,
   AudioLines,
   Check,
   ChevronDown,
@@ -10,12 +10,9 @@ import {
   FileAudio2,
   Globe2,
   Library,
-  LogOut,
-  Moon,
   Music2,
   Plus,
   Settings2,
-  Sun,
   Upload,
   X,
   Zap,
@@ -25,6 +22,8 @@ import { AuthPage } from './AuthPage'
 import { UntaggedLibraryView } from './UntaggedLibraryView'
 import { CreditsShopView } from './CreditsShopView'
 import { ProfileDefaultsView } from './ProfileDefaultsView'
+import { HamburgerDrawer, HamburgerTrigger } from './components/HamburgerMenu'
+import { SonicWaveBars, snappySpring, studioSpring } from './components/MotionPrimitives'
 import { zipSync } from 'fflate'
 import {
   DEFAULT_PROFILE,
@@ -236,6 +235,7 @@ function App() {
   const [authReady, setAuthReady] = useState(!firebaseConfigured)
   const [zipBusy, setZipBusy] = useState(false)
   const [toast, setToast] = useState('')
+  const [menuOpen, setMenuOpen] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const t = (key: Parameters<typeof translate>[1]) => translate(language, key)
   const isNl = language === 'nl'
@@ -686,6 +686,36 @@ function App() {
   const logo = theme === 'dark' ? '/jdlogo-dark-transparent.png' : '/jdlogo-mark-light.png'
   const readyCount = entries.filter(({ cleaned }) => cleaned).length
 
+  const activeSectionLabel =
+    activeTab === 'studio'
+      ? 'STUDIO'
+      : activeTab === 'untagged'
+        ? `UNTAGGED (${untaggedTracks.length})`
+        : activeTab === 'credits'
+          ? 'CREDITS'
+          : isNl
+            ? 'PROFIEL'
+            : 'PROFILE'
+
+  const toastNode = (
+    <AnimatePresence>
+      {toast && (
+        <motion.div
+          key="global-toast"
+          initial={{ opacity: 0, y: 20, scale: 0.94 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 12, scale: 0.95 }}
+          transition={snappySpring}
+          className="toast"
+          role="status"
+        >
+          <Check size={15} />
+          <span>{toast}</span>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  )
+
   // 1. Public Landing Page (`/`)
   if (route === 'landing') {
     return (
@@ -701,12 +731,7 @@ function App() {
           isAuthenticated={Boolean(user)}
           onDropFiles={handleLandingDrop}
         />
-        {toast && (
-          <div className="toast">
-            <Check size={15} />
-            {toast}
-          </div>
-        )}
+        {toastNode}
       </div>
     )
   }
@@ -725,12 +750,7 @@ function App() {
           onBackToLanding={() => navigate('landing')}
           onSuccess={() => navigate('dashboard', 'studio')}
         />
-        {toast && (
-          <div className="toast">
-            <Check size={15} />
-            {toast}
-          </div>
-        )}
+        {toastNode}
       </div>
     )
   }
@@ -738,139 +758,99 @@ function App() {
   // 3. Protected Studio Dashboard (`#dashboard`, `#untagged`, `#credits`, `#profile`)
   return (
     <div className="app-shell">
-      <header className="topbar dashboard-topbar">
-        <div className="dashboard-topbar-left">
-          <button
-            className="soft-button"
-            onClick={() => navigate('landing')}
-            title={t('backToWebsite')}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              height: '36px',
-              padding: '0 12px',
-              fontSize: '11px',
-              fontWeight: 700,
-            }}
-          >
-            <ArrowLeft size={15} />
-            <span>Website</span>
-          </button>
+      {/* Sticky Minimalist Header with Always-On Hamburger Menu */}
+      <header className="landing-nav dashboard-sticky-nav">
+        <div className="landing-nav-inner">
+          <div className="dashboard-topbar-left">
+            <a
+              className="brand"
+              href="/"
+              onClick={(e) => {
+                e.preventDefault()
+                navigate('dashboard', 'studio')
+              }}
+              aria-label="untag dashboard"
+            >
+              <img src={logo} className="brand-mark" alt="JD" />
+              <span className="brand-word">
+                untag<span className="brand-period">.</span>
+              </span>
+            </a>
 
-          <a
-            className="brand"
-            href="/"
-            onClick={(e) => {
-              e.preventDefault()
-              navigate('landing')
-            }}
-            aria-label="untag home"
-          >
-            <img src={logo} className="brand-mark" alt="JD" />
-            <span className="brand-word">
-              untag<span className="brand-period">.</span>{' '}
-              <span className="studio-pill-badge">DASHBOARD</span>
-            </span>
-          </a>
-        </div>
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.96 }}
+              className="active-tab-pill-btn"
+              onClick={() => setMenuOpen(true)}
+              title={isNl ? 'Open navigatiemenu' : 'Open navigation menu'}
+            >
+              <span className="active-tab-dot" />
+              <span>{activeSectionLabel}</span>
+              <ChevronDown size={13} />
+            </motion.button>
+          </div>
 
-        {/* Dashboard Navigation Tabs */}
-        <nav className="dashboard-nav-tabs" aria-label="Dashboard navigatie">
-          <button
-            type="button"
-            className={`dashboard-nav-tab ${activeTab === 'studio' ? 'active' : ''}`}
-            onClick={() => navigate('dashboard', 'studio')}
-          >
-            <Zap size={14} />
-            <span>{isNl ? 'Studio (Untaggen)' : 'Studio (Untag)'}</span>
-            {entries.length > 0 && <span className="nav-tab-badge">{entries.length}</span>}
-          </button>
+          {/* Top-right Live Credit Balance + Always-On Hamburger Menu */}
+          <div className="landing-nav-actions">
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.95 }}
+              className={`credits-topbar-pill ${credits === 0 ? 'is-empty' : ''}`}
+              onClick={() => navigate('dashboard', 'credits')}
+              title={
+                isNl ? 'Klik om credits te bekijken of bij te kopen' : 'Click to view or buy credits'
+              }
+            >
+              <Coins size={15} />
+              <strong>{credits}</strong>
+              <span className="credits-word-inline">credits</span>
+              <span className="credits-plus-badge">+</span>
+            </motion.button>
 
-          <button
-            type="button"
-            className={`dashboard-nav-tab ${activeTab === 'untagged' ? 'active' : ''}`}
-            onClick={() => navigate('dashboard', 'untagged')}
-          >
-            <Library size={14} />
-            <span>Untagged</span>
-            <span className="nav-tab-badge">{untaggedTracks.length}</span>
-          </button>
-
-          <button
-            type="button"
-            className={`dashboard-nav-tab ${activeTab === 'credits' ? 'active' : ''}`}
-            onClick={() => navigate('dashboard', 'credits')}
-          >
-            <Coins size={14} />
-            <span>Credits</span>
-          </button>
-
-          <button
-            type="button"
-            className={`dashboard-nav-tab ${activeTab === 'profile' ? 'active' : ''}`}
-            onClick={() => navigate('dashboard', 'profile')}
-          >
-            <Settings2 size={14} />
-            <span>{t('profile')}</span>
-          </button>
-        </nav>
-
-        {/* Top-right Actions & Live Credit Balance */}
-        <div className="header-actions">
-          <button
-            type="button"
-            className={`credits-topbar-pill ${credits === 0 ? 'is-empty' : ''}`}
-            onClick={() => navigate('dashboard', 'credits')}
-            title={isNl ? 'Klik om credits te bekijken of bij te kopen' : 'Click to view or buy credits'}
-          >
-            <Coins size={15} />
-            <strong>{credits}</strong>
-            <span>credits</span>
-            <span className="credits-plus-badge">+</span>
-          </button>
-
-          <button
-            className="icon-button"
-            onClick={() => setLanguage(language === 'nl' ? 'en' : 'nl')}
-            aria-label={t('language')}
-            title={t('language')}
-          >
-            <Globe2 size={17} />
-            <span className="toggle-label">{language.toUpperCase()}</span>
-          </button>
-
-          <button
-            className="icon-button theme-button"
-            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-            aria-label={t('theme')}
-            title={t('theme')}
-          >
-            {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
-          </button>
-
-          <button
-            className="login-button"
-            onClick={() => void handleSignOut()}
-            title={user.email || t('logout')}
-          >
-            <LogOut size={15} />
-            <span>{t('logout')}</span>
-          </button>
+            <HamburgerTrigger
+              isOpen={menuOpen}
+              onClick={() => setMenuOpen((v) => !v)}
+              language={language}
+            />
+          </div>
         </div>
       </header>
 
-      <main>
+      <HamburgerDrawer
+        isOpen={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        context="dashboard"
+        language={language}
+        theme={theme}
+        onSwitchLanguage={(nextLang) => setLanguage(nextLang)}
+        onSwitchTheme={(nextTheme) => setTheme(nextTheme)}
+        isAuthenticated={true}
+        userEmail={user.email || undefined}
+        credits={credits}
+        studioQueueCount={entries.length}
+        untaggedCount={untaggedTracks.length}
+        activeDashboardTab={activeTab}
+        onNavigateDashboardTab={(tab) => navigate('dashboard', tab)}
+        onGoLanding={() => navigate('landing')}
+        onSignOut={() => void handleSignOut()}
+      />
+
+      <main className="dashboard-main">
         {/* Tab 1: Studio (Untaggen) */}
         {activeTab === 'studio' && (
-          <>
+          <motion.div
+            key="tab-studio"
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={studioSpring}
+          >
             <section className="hero studio-hero-compact">
               <div className="hero-copy">
                 <div className="eyebrow">
                   <span className="eyebrow-mark">
-                    <AudioLines size={14} />
+                    <SonicWaveBars bars={3} />
                   </span>
-                  {t('kicker')} • 1 TRACK = 1 CREDIT
+                  <span>{t('kicker')} • 1 TRACK = 1 CREDIT</span>
                 </div>
                 <h1>{t('headline')}</h1>
                 <p>{t('intro')}</p>
@@ -898,35 +878,46 @@ function App() {
             </section>
 
             {/* Insufficient Credits Alert Banner */}
-            {(insufficientCreditsPrompt || credits === 0) && (
-              <div className="insufficient-credits-banner" role="alert">
-                <div className="insufficient-credits-text">
-                  <AlertCircle size={18} />
-                  <div>
-                    <strong>
-                      {isNl
-                        ? 'Je credit-saldo is 0 credits'
-                        : 'Your credit balance is 0 credits'}
-                    </strong>
-                    <p>
-                      {isNl
-                        ? 'Het untaggen en opslaan van 1 track kost 1 credit. Vul je saldo aan om direct verder te gaan met opschonen.'
-                        : 'Untagging and saving 1 track costs 1 credit. Top up your balance to continue cleaning tracks immediately.'}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="primary-button"
-                  onClick={() => navigate('dashboard', 'credits')}
+            <AnimatePresence>
+              {(insufficientCreditsPrompt || credits === 0) && (
+                <motion.div
+                  initial={{ opacity: 0, y: -8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  className="insufficient-credits-banner"
+                  role="alert"
                 >
-                  <Coins size={15} />
-                  <span>{isNl ? 'Credits kopen' : 'Buy Credits'}</span>
-                </button>
-              </div>
-            )}
+                  <div className="insufficient-credits-text">
+                    <AlertCircle size={18} className="shrink-0" />
+                    <div>
+                      <strong>
+                        {isNl
+                          ? 'Je credit-saldo is 0 credits'
+                          : 'Your credit balance is 0 credits'}
+                      </strong>
+                      <p>
+                        {isNl
+                          ? 'Het untaggen en opslaan van 1 track kost 1 credit. Vul je saldo aan om direct verder te gaan met opschonen.'
+                          : 'Untagging and saving 1 track costs 1 credit. Top up your balance to continue cleaning tracks immediately.'}
+                      </p>
+                    </div>
+                  </div>
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.96 }}
+                    className="primary-button"
+                    onClick={() => navigate('dashboard', 'credits')}
+                  >
+                    <Coins size={15} />
+                    <span>{isNl ? 'Credits kopen' : 'Buy Credits'}</span>
+                  </motion.button>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
-            <section
+            <motion.section
+              whileHover={{ y: -1 }}
+              transition={snappySpring}
               className={`upload-panel ${dragging ? 'is-dragging' : ''}`}
               onDragOver={(event) => {
                 event.preventDefault()
@@ -948,31 +939,48 @@ function App() {
                   event.target.value = ''
                 }}
               />
-              <div className="upload-icon">
+              <motion.div
+                className="upload-icon"
+                animate={dragging ? { scale: 1.12, rotate: -4 } : { scale: 1, rotate: 0 }}
+                transition={snappySpring}
+              >
                 <Upload size={22} />
-              </div>
+              </motion.div>
               <h2>{t('dropTitle')}</h2>
               <p>{t('dropSubtitle')}</p>
-              <button
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.96 }}
                 className="primary-button choose-button"
                 onClick={() => inputRef.current?.click()}
               >
                 <Plus size={17} />
                 {t('choose')}
-              </button>
+              </motion.button>
               <span className="format-note">
-                {t('formats')} • {isNl ? `Beschikbaar saldo: ${credits} credits` : `Available balance: ${credits} credits`}
+                {t('formats')} •{' '}
+                {isNl
+                  ? `Beschikbaar saldo: ${credits} credits`
+                  : `Available balance: ${credits} credits`}
               </span>
-            </section>
+            </motion.section>
 
-            {notice && (
-              <div className="notice-banner" role="status">
-                <span>{notice}</span>
-                <button onClick={() => setNotice('')} aria-label={t('close')}>
-                  <X size={15} />
-                </button>
-              </div>
-            )}
+            <AnimatePresence>
+              {notice && (
+                <motion.div
+                  initial={{ opacity: 0, y: -6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  className="notice-banner"
+                  role="status"
+                >
+                  <span>{notice}</span>
+                  <button onClick={() => setNotice('')} aria-label={t('close')}>
+                    <X size={15} />
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             {entries.length === 0 ? (
               <div className="empty-state">
@@ -985,39 +993,65 @@ function App() {
               <section className="file-list">
                 <div className="list-heading">
                   <div>
-                    <div className="section-eyebrow">{isNl ? 'STUDIO WERKRUIMTE' : 'STUDIO WORKSPACE'}</div>
+                    <div className="section-eyebrow">
+                      {isNl ? 'STUDIO WERKRUIMTE' : 'STUDIO WORKSPACE'}
+                    </div>
                     <h2>
                       {isNl ? 'Geladen tracks' : 'Loaded tracks'}{' '}
                       <span className="count-pill">{entries.length}</span>
                     </h2>
                   </div>
                   <div className="batch-actions">
-                    <button className="soft-button" onClick={() => void analyzeAll()} title={t('analyze')}>
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.97 }}
+                      className="soft-button"
+                      onClick={() => void analyzeAll()}
+                      title={t('analyze')}
+                    >
                       <AudioLines size={15} />
-                      {t('analyze')}
-                    </button>
+                      <span>{t('analyze')}</span>
+                    </motion.button>
                     {entries.length > 1 && (
-                      <button className="soft-button" onClick={() => void cleanAll()}>
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.97 }}
+                        className="soft-button"
+                        onClick={() => void cleanAll()}
+                      >
                         <Zap size={15} />
-                        {t('clean')} ({entries.filter((e) => !e.cleaned).length} credits)
-                      </button>
+                        <span>
+                          {t('clean')} ({entries.filter((e) => !e.cleaned).length} credits)
+                        </span>
+                      </motion.button>
                     )}
                     {entries.length > 1 && (
-                      <button
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.97 }}
                         className="primary-button zip-button"
                         onClick={() => void downloadZip()}
                         disabled={zipBusy}
                       >
                         {zipBusy ? <span className="spinner" /> : <ArrowDownToLine size={16} />}
-                        {t('downloadZip')}
-                      </button>
+                        <span>{t('downloadZip')}</span>
+                      </motion.button>
                     )}
                   </div>
                 </div>
 
-                {entries.map((entry) => (
-                  <article className="file-card" key={entry.id}>
-                    <div className="file-card-header">
+                <AnimatePresence initial={false}>
+                  {entries.map((entry) => (
+                    <motion.article
+                      layout="position"
+                      initial={{ opacity: 0, y: 16 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.97 }}
+                      transition={studioSpring}
+                      className="file-card"
+                      key={entry.id}
+                    >
+                      <div className="file-card-header">
                       <div className="file-heading">
                         <div className="file-icon">
                           <Music2 size={19} />
@@ -1418,17 +1452,21 @@ function App() {
                         )}
                       </>
                     )}
-                  </article>
-                ))}
+                  </motion.article>
+                  ))}
+                </AnimatePresence>
                 {readyCount > 0 && (
                   <div className="ready-footer">
                     <Check size={15} />
-                    {readyCount} {isNl ? 'bestand(en) klaar & opgeslagen in Untagged' : 'file(s) ready & saved to Untagged'}
+                    {readyCount}{' '}
+                    {isNl
+                      ? 'bestand(en) klaar & opgeslagen in Untagged'
+                      : 'file(s) ready & saved to Untagged'}
                   </div>
                 )}
               </section>
             )}
-          </>
+          </motion.div>
         )}
 
         {/* Tab 2: Untagged Library */}
@@ -1497,12 +1535,7 @@ function App() {
         </a>
       </footer>
 
-      {toast && (
-        <div className="toast">
-          <Check size={15} />
-          {toast}
-        </div>
-      )}
+      {toastNode}
     </div>
   )
 }

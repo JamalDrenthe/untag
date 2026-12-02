@@ -1,18 +1,17 @@
 import React, { useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowLeft,
   ArrowRight,
   AudioLines,
   Check,
   Coins,
-  Globe2,
   KeyRound,
   Lock,
   LogIn,
   Mail,
-  Moon,
   ShieldCheck,
-  Sun,
+  User,
   UserPlus,
 } from 'lucide-react'
 import {
@@ -24,6 +23,14 @@ import {
 } from 'firebase/auth'
 import { auth, firebaseConfigured, googleProvider } from './lib/firebase'
 import type { Language } from './translations'
+import { HamburgerDrawer, HamburgerTrigger } from './components/HamburgerMenu'
+import {
+  CollapsePanel,
+  StaggerGroup,
+  StaggerItem,
+  snappySpring,
+  studioSpring,
+} from './components/MotionPrimitives'
 
 interface AuthPageProps {
   mode: 'login' | 'register'
@@ -38,7 +45,11 @@ interface AuthPageProps {
 
 function formatFirebaseAuthError(error: unknown, isNl: boolean): string {
   const code = (error as { code?: string })?.code || ''
-  if (code.includes('invalid-credential') || code.includes('wrong-password') || code.includes('user-not-found')) {
+  if (
+    code.includes('invalid-credential') ||
+    code.includes('wrong-password') ||
+    code.includes('user-not-found')
+  ) {
     return isNl
       ? 'Ongeldig e-mailadres of wachtwoord. Controleer je gegevens of maak een nieuw account aan.'
       : 'Invalid email address or password. Check your credentials or create a new account.'
@@ -54,9 +65,7 @@ function formatFirebaseAuthError(error: unknown, isNl: boolean): string {
       : 'Please choose a stronger password of at least 6 characters.'
   }
   if (code.includes('invalid-email')) {
-    return isNl
-      ? 'Voer een geldig e-mailadres in.'
-      : 'Please enter a valid email address.'
+    return isNl ? 'Voer een geldig e-mailadres in.' : 'Please enter a valid email address.'
   }
   if (code.includes('popup-closed-by-user')) {
     return isNl
@@ -84,6 +93,7 @@ export function AuthPage({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [resetSent, setResetSent] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
 
   const isNl = language === 'nl'
   const isRegister = mode === 'register'
@@ -175,153 +185,76 @@ export function AuthPage({
 
   return (
     <div className="auth-page">
-      {/* Topbar */}
+      {/* Sticky Minimalist Header with Always-On Hamburger Menu */}
       <header className="landing-nav">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <button
-            className="soft-button"
-            onClick={onBackToLanding}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              height: '36px',
-              padding: '0 12px',
-              fontSize: '11px',
-              fontWeight: 700,
-            }}
-          >
-            <ArrowLeft size={15} />
-            <span>{isNl ? 'Terug naar Website' : 'Back to Website'}</span>
-          </button>
-          <a
-            href="/"
-            onClick={(e) => {
-              e.preventDefault()
-              onBackToLanding()
-            }}
-            className="brand"
-            aria-label="untag home"
-          >
-            <img src={logo} className="brand-mark" alt="Jamal Drenthe Logo" />
-            <span className="brand-word">
-              untag<span className="brand-period">.</span>
-            </span>
-          </a>
-        </div>
+        <div className="landing-nav-inner">
+          <div className="auth-header-left">
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.95 }}
+              className="soft-button auth-back-pill"
+              onClick={onBackToLanding}
+            >
+              <ArrowLeft size={15} />
+              <span className="hide-xs">{isNl ? 'Website' : 'Website'}</span>
+            </motion.button>
 
-        <div className="landing-nav-actions">
-          <button
-            className="icon-button"
-            onClick={() => onSwitchLanguage(isNl ? 'en' : 'nl')}
-            aria-label={isNl ? 'Switch to English' : 'Wissel naar Nederlands'}
-          >
-            <Globe2 size={16} />
-            <span className="toggle-label">{language.toUpperCase()}</span>
-          </button>
-          <button
-            className="icon-button theme-button"
-            onClick={() => onSwitchTheme(theme === 'dark' ? 'light' : 'dark')}
-            aria-label={isNl ? 'Thema wisselen' : 'Toggle theme'}
-          >
-            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-          </button>
-          <button
-            className="soft-button"
-            style={{ height: '37px', padding: '0 14px', fontSize: '11px', fontWeight: 800 }}
-            onClick={() => onSwitchMode(isRegister ? 'login' : 'register')}
-          >
-            {isRegister
-              ? isNl
-                ? 'Inloggen'
-                : 'Sign in'
-              : isNl
-                ? 'Account maken'
-                : 'Create account'}
-          </button>
+            <a
+              href="/"
+              onClick={(e) => {
+                e.preventDefault()
+                onBackToLanding()
+              }}
+              className="brand"
+              aria-label="untag home"
+            >
+              <img src={logo} className="brand-mark" alt="Jamal Drenthe Logo" />
+              <span className="brand-word">
+                untag<span className="brand-period">.</span>
+              </span>
+            </a>
+          </div>
+
+          <div className="landing-nav-actions">
+            <HamburgerTrigger
+              isOpen={menuOpen}
+              onClick={() => setMenuOpen((v) => !v)}
+              language={language}
+            />
+          </div>
         </div>
       </header>
 
-      {/* Main Split Auth Layout */}
+      <HamburgerDrawer
+        isOpen={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        context="auth"
+        authMode={mode}
+        language={language}
+        theme={theme}
+        onSwitchLanguage={onSwitchLanguage}
+        onSwitchTheme={onSwitchTheme}
+        onGoLanding={onBackToLanding}
+        onGoLogin={() => onSwitchMode('login')}
+        onGoRegister={() => onSwitchMode('register')}
+      />
+
+      {/* Mobile-First Split Auth Layout (Form First on Mobile/Tablet, Pitch Left on Desktop) */}
       <div className="auth-page-grid">
-        {/* Left column: Value prop & 5 free credits badge */}
-        <div className="auth-page-pitch">
-          <div className="landing-badge" style={{ marginBottom: '20px' }}>
-            <Coins size={14} className="text-mint" />
-            <span>
-              {isNl
-                ? 'Nieuwe accounts starten direct met 5 gratis credits'
-                : 'New accounts start immediately with 5 free credits'}
-            </span>
-          </div>
-
-          <h1 className="auth-pitch-title">
-            {isRegister
-              ? isNl
-                ? 'Maak jouw persoonlijke untag Studio account.'
-                : 'Create your personal untag Studio account.'
-              : isNl
-                ? 'Welkom terug in jouw untag Studio.'
-                : 'Welcome back to your untag Studio.'}
-          </h1>
-
-          <p className="auth-pitch-subtitle">
-            {isNl
-              ? 'Verwijder verborgen Suno/Udio AI-tags en WOAS bron-URL’s bit-perfect zonder hercodering. Al jouw opgeschoonde MP3/WAV masters en metadata blijven veilig bewaard in jouw eigen Untagged bibliotheek.'
-              : 'Strip hidden Suno/Udio AI tags and WOAS source URLs bit-perfectly with zero re-encoding. All your cleaned MP3/WAV masters and metadata are safely stored in your personal Untagged library.'}
-          </p>
-
-          <div className="auth-benefit-list">
-            <div className="auth-benefit-item">
-              <div className="auth-benefit-icon">
-                <Coins size={18} />
-              </div>
-              <div>
-                <h3>{isNl ? '5 Gratis Starter Credits bij Registratie' : '5 Free Starter Credits on Registration'}</h3>
-                <p>
-                  {isNl
-                    ? '1 track untaggen = 1 credit. Test direct 5 volledige MP3 of WAV tracks gratis uit.'
-                    : '1 track untag = 1 credit. Untag 5 full MP3 or WAV tracks immediately for free.'}
-                </p>
-              </div>
-            </div>
-
-            <div className="auth-benefit-item">
-              <div className="auth-benefit-icon">
-                <AudioLines size={18} />
-              </div>
-              <div>
-                <h3>{isNl ? 'Persoonlijke "Untagged" Cloud Bibliotheek' : 'Personal "Untagged" Cloud Library'}</h3>
-                <p>
-                  {isNl
-                    ? 'Beluister, inspecteer en download al je opgeschoonde tracks en ID3v2.4/RIFF tags op elk gewenst moment.'
-                    : 'Preview, inspect, and download all your cleaned tracks and ID3v2.4/RIFF tags anytime.'}
-                </p>
-              </div>
-            </div>
-
-            <div className="auth-benefit-item">
-              <div className="auth-benefit-icon">
-                <ShieldCheck size={18} />
-              </div>
-              <div>
-                <h3>{isNl ? 'Vaste Producer & Copyright Defaults' : 'Persistent Producer & Copyright Defaults'}</h3>
-                <p>
-                  {isNl
-                    ? 'Sla jouw artiestennaam, composer, publisher, ISRC en WOAR/WOAS eenmalig op voor al je toekomstige releases.'
-                    : 'Save your artist name, composer, publisher, ISRC, and WOAR/WOAS once for all future releases.'}
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Right column: Dedicated Form Card */}
-        <div className="auth-card-wrap">
+        {/* Form Card */}
+        <motion.div
+          className="auth-card-wrap"
+          initial={{ opacity: 0, y: 18 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={studioSpring}
+        >
           <section className="auth-page-card" aria-labelledby="auth-page-heading">
-            <div className="auth-mode-tabs">
+            {/* Shared Layout Mode Switcher */}
+            <div className="auth-mode-tabs" role="tablist">
               <button
                 type="button"
+                role="tab"
+                aria-selected={!isRegister}
                 className={`auth-mode-tab ${!isRegister ? 'active' : ''}`}
                 onClick={() => {
                   onSwitchMode('login')
@@ -329,11 +262,23 @@ export function AuthPage({
                   setResetSent(false)
                 }}
               >
-                <LogIn size={15} />
-                <span>{isNl ? 'Inloggen' : 'Sign in'}</span>
+                {!isRegister && (
+                  <motion.span
+                    layoutId="authModePill"
+                    className="auth-mode-pill"
+                    transition={snappySpring}
+                  />
+                )}
+                <span className="auth-mode-tab-inner">
+                  <LogIn size={14} />
+                  <span>{isNl ? 'Inloggen' : 'Sign in'}</span>
+                </span>
               </button>
+
               <button
                 type="button"
+                role="tab"
+                aria-selected={isRegister}
                 className={`auth-mode-tab ${isRegister ? 'active' : ''}`}
                 onClick={() => {
                   onSwitchMode('register')
@@ -341,43 +286,62 @@ export function AuthPage({
                   setResetSent(false)
                 }}
               >
-                <UserPlus size={15} />
-                <span>{isNl ? 'Registreren (+5 credits)' : 'Register (+5 credits)'}</span>
+                {isRegister && (
+                  <motion.span
+                    layoutId="authModePill"
+                    className="auth-mode-pill"
+                    transition={snappySpring}
+                  />
+                )}
+                <span className="auth-mode-tab-inner">
+                  <UserPlus size={14} />
+                  <span>{isNl ? 'Registreren (+5)' : 'Register (+5)'}</span>
+                </span>
               </button>
             </div>
 
-            <div className="auth-card-header">
-              <span className="section-eyebrow">
-                {isRegister
-                  ? isNl
-                    ? 'NIEUW STUDIO ACCOUNT'
-                    : 'NEW STUDIO ACCOUNT'
-                  : isNl
-                    ? 'BEVEILIGD DASHBOARD'
-                    : 'SECURE DASHBOARD'}
-              </span>
-              <h2 id="auth-page-heading">
-                {isRegister
-                  ? isNl
-                    ? 'Account aanmaken'
-                    : 'Create your account'
-                  : isNl
-                    ? 'Log in op je account'
-                    : 'Sign in to your account'}
-              </h2>
-              <p>
-                {isRegister
-                  ? isNl
-                    ? 'Ontvang direct 5 gratis credits om je eerste tracks op te schonen.'
-                    : 'Receive 5 free credits immediately to clean your first tracks.'
-                  : isNl
-                    ? 'Toegang tot de Studio, jouw Untagged bibliotheek en credits.'
-                    : 'Access the Studio, your Untagged library, and credits.'}
-              </p>
-            </div>
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={mode}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.16 }}
+                className="auth-card-header"
+              >
+                <span className="section-eyebrow">
+                  {isRegister
+                    ? isNl
+                      ? 'NIEUW STUDIO ACCOUNT'
+                      : 'NEW STUDIO ACCOUNT'
+                    : isNl
+                      ? 'BEVEILIGD DASHBOARD'
+                      : 'SECURE DASHBOARD'}
+                </span>
+                <h2 id="auth-page-heading">
+                  {isRegister
+                    ? isNl
+                      ? 'Account aanmaken'
+                      : 'Create your account'
+                    : isNl
+                      ? 'Log in op je account'
+                      : 'Sign in to your account'}
+                </h2>
+                <p>
+                  {isRegister
+                    ? isNl
+                      ? 'Ontvang direct 5 gratis credits om je eerste tracks op te schonen.'
+                      : 'Receive 5 free credits immediately to clean your first tracks.'
+                    : isNl
+                      ? 'Toegang tot de Studio, jouw Untagged bibliotheek en credits.'
+                      : 'Access the Studio, your Untagged library, and credits.'}
+                </p>
+              </motion.div>
+            </AnimatePresence>
 
-            <button
+            <motion.button
               type="button"
+              whileTap={{ scale: 0.98 }}
               className="google-button auth-google-btn"
               onClick={() => void handleGoogleSignIn()}
               disabled={busy}
@@ -392,17 +356,22 @@ export function AuthPage({
                     ? 'Doorgaan met Google'
                     : 'Continue with Google'}
               </span>
-            </button>
+            </motion.button>
 
             <div className="auth-divider">
               <span>{isNl ? 'of met e-mailadres' : 'or with email address'}</span>
             </div>
 
             <form onSubmit={(e) => void handleEmailSubmit(e)} className="auth-form">
-              {isRegister && (
-                <label className="form-field">
-                  <span>{isNl ? 'Artiest- of Producernaam (optioneel)' : 'Artist or Producer name (optional)'}</span>
+              <CollapsePanel isOpen={isRegister}>
+                <label className="form-field" style={{ paddingBottom: '12px' }}>
+                  <span>
+                    {isNl
+                      ? 'Artiest- of Producernaam (optioneel)'
+                      : 'Artist or Producer name (optional)'}
+                  </span>
                   <div className="auth-input-wrap">
+                    <User size={15} className="auth-input-icon" />
                     <input
                       type="text"
                       autoComplete="name"
@@ -412,12 +381,12 @@ export function AuthPage({
                     />
                   </div>
                 </label>
-              )}
+              </CollapsePanel>
 
               <label className="form-field">
                 <span>{isNl ? 'E-mailadres' : 'Email address'}</span>
                 <div className="auth-input-wrap">
-                  <Mail size={14} className="auth-input-icon" />
+                  <Mail size={15} className="auth-input-icon" />
                   <input
                     type="email"
                     required
@@ -430,7 +399,7 @@ export function AuthPage({
               </label>
 
               <label className="form-field">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div className="auth-field-label-row">
                   <span>{isNl ? 'Wachtwoord' : 'Password'}</span>
                   {!isRegister && (
                     <button
@@ -445,33 +414,56 @@ export function AuthPage({
                   )}
                 </div>
                 <div className="auth-input-wrap">
-                  <Lock size={14} className="auth-input-icon" />
+                  <Lock size={15} className="auth-input-icon" />
                   <input
                     type="password"
                     required
                     minLength={6}
                     autoComplete={isRegister ? 'new-password' : 'current-password'}
-                    placeholder={isRegister ? (isNl ? 'Minimaal 6 tekens' : 'At least 6 characters') : '••••••••'}
+                    placeholder={
+                      isRegister ? (isNl ? 'Minimaal 6 tekens' : 'At least 6 characters') : '••••••••'
+                    }
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                   />
                 </div>
               </label>
 
-              {error && <div className="error-note" style={{ margin: '6px 0 0', width: '100%' }}>{error}</div>}
+              <AnimatePresence>
+                {error && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    className="error-note auth-inline-alert"
+                  >
+                    {error}
+                  </motion.div>
+                )}
+                {resetSent && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    className="local-note auth-inline-alert"
+                  >
+                    <Check size={14} />
+                    <span>
+                      {isNl
+                        ? `Herstellink verstuurd naar ${email}. Controleer je inbox.`
+                        : `Password reset email sent to ${email}. Check your inbox.`}
+                    </span>
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
-              {resetSent && (
-                <div className="local-note" style={{ margin: '6px 0 0', width: '100%' }}>
-                  <Check size={14} />
-                  <span>
-                    {isNl
-                      ? `Herstellink verstuurd naar ${email}. Controleer je inbox.`
-                      : `Password reset email sent to ${email}. Check your inbox.`}
-                  </span>
-                </div>
-              )}
-
-              <button type="submit" className="primary-button auth-submit-btn" disabled={busy}>
+              <motion.button
+                type="submit"
+                whileHover={{ y: -1 }}
+                whileTap={{ scale: 0.98 }}
+                className="primary-button auth-submit-btn"
+                disabled={busy}
+              >
                 {busy ? (
                   <span className="spinner" />
                 ) : isRegister ? (
@@ -482,14 +474,14 @@ export function AuthPage({
                 <span>
                   {isRegister
                     ? isNl
-                      ? 'Account aanmaken & 5 credits claimen'
-                      : 'Create account & claim 5 free credits'
+                      ? 'Account maken & 5 credits claimen'
+                      : 'Create account & claim 5 credits'
                     : isNl
                       ? 'Inloggen op Dashboard'
                       : 'Sign in to Dashboard'}
                 </span>
                 <ArrowRight size={15} />
-              </button>
+              </motion.button>
             </form>
 
             <div className="auth-card-footer">
@@ -510,7 +502,103 @@ export function AuthPage({
               )}
             </div>
           </section>
-        </div>
+        </motion.div>
+
+        {/* Pitch & Benefits Column */}
+        <StaggerGroup inView={false} className="auth-page-pitch">
+          <StaggerItem>
+            <div className="landing-badge" style={{ marginBottom: '18px' }}>
+              <Coins size={14} className="text-mint" />
+              <span>
+                {isNl
+                  ? 'Nieuwe accounts starten direct met 5 gratis credits'
+                  : 'New accounts start immediately with 5 free credits'}
+              </span>
+            </div>
+          </StaggerItem>
+
+          <StaggerItem>
+            <h1 className="auth-pitch-title">
+              {isRegister
+                ? isNl
+                  ? 'Maak jouw persoonlijke untag Studio account.'
+                  : 'Create your personal untag Studio account.'
+                : isNl
+                  ? 'Welkom terug in jouw untag Studio.'
+                  : 'Welcome back to your untag Studio.'}
+            </h1>
+          </StaggerItem>
+
+          <StaggerItem>
+            <p className="auth-pitch-subtitle">
+              {isNl
+                ? 'Verwijder verborgen Suno/Udio AI-tags en WOAS bron-URL’s bit-perfect zonder hercodering. Al jouw opgeschoonde MP3/WAV masters en metadata blijven veilig bewaard in jouw eigen Untagged bibliotheek.'
+                : 'Strip hidden Suno/Udio AI tags and WOAS source URLs bit-perfectly with zero re-encoding. All your cleaned MP3/WAV masters and metadata are safely stored in your personal Untagged library.'}
+            </p>
+          </StaggerItem>
+
+          <div className="auth-benefit-list">
+            <StaggerItem>
+              <div className="auth-benefit-item">
+                <div className="auth-benefit-icon">
+                  <Coins size={18} />
+                </div>
+                <div>
+                  <h3>
+                    {isNl
+                      ? '5 Gratis Starter Credits bij Registratie'
+                      : '5 Free Starter Credits on Registration'}
+                  </h3>
+                  <p>
+                    {isNl
+                      ? '1 track untaggen = 1 credit. Test direct 5 volledige MP3 of WAV tracks gratis uit.'
+                      : '1 track untag = 1 credit. Untag 5 full MP3 or WAV tracks immediately for free.'}
+                  </p>
+                </div>
+              </div>
+            </StaggerItem>
+
+            <StaggerItem>
+              <div className="auth-benefit-item">
+                <div className="auth-benefit-icon">
+                  <AudioLines size={18} />
+                </div>
+                <div>
+                  <h3>
+                    {isNl
+                      ? 'Persoonlijke "Untagged" Cloud Bibliotheek'
+                      : 'Personal "Untagged" Cloud Library'}
+                  </h3>
+                  <p>
+                    {isNl
+                      ? 'Beluister, inspecteer en download al je opgeschoonde tracks en ID3v2.4/RIFF tags op elk gewenst moment.'
+                      : 'Preview, inspect, and download all your cleaned tracks and ID3v2.4/RIFF tags anytime.'}
+                  </p>
+                </div>
+              </div>
+            </StaggerItem>
+
+            <StaggerItem>
+              <div className="auth-benefit-item">
+                <div className="auth-benefit-icon">
+                  <ShieldCheck size={18} />
+                </div>
+                <div>
+                  <h3>
+                    {isNl
+                      ? 'Vaste Producer & Copyright Defaults'
+                      : 'Persistent Producer & Copyright Defaults'}
+                  </h3>
+                  <p>
+                    {isNl
+                      ? 'Sla jouw artiestennaam, composer, publisher, ISRC en WOAR/WOAS eenmalig op voor al je toekomstige releases.'
+                      : 'Save your artist name, composer, publisher, ISRC, and WOAR/WOAS once for all future releases.'}
+                  </p>
+                </div>
+              </div>
+            </StaggerItem>
+          </div>
+        </StaggerGroup>
       </div>
     </div>
   )
