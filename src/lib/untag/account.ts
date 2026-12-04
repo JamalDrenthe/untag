@@ -242,19 +242,87 @@ function extractProfileFields(raw: Record<string, unknown>, storedFallback: Prof
   return merged as unknown as Profile
 }
 
+interface LocalAccountState {
+  profile: Profile
+  credits: number
+  totalUntagged: number
+  email?: string
+  displayName?: string
+  createdAt: string
+  updatedAt: string
+}
+
+function readLocalJson<T>(key: string, fallback: T): T {
+  try {
+    if (typeof localStorage === 'undefined') return fallback
+    const raw = localStorage.getItem(key)
+    return raw ? (JSON.parse(raw) as T) : fallback
+  } catch {
+    return fallback
+  }
+}
+
+function writeLocalJson(key: string, value: unknown): void {
+  try {
+    if (typeof localStorage === 'undefined') return
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function localAccountKey(uid: string): string {
+  return `untag_local_account_${uid}`
+}
+
+function localTracksKey(uid: string): string {
+  return `untag_local_tracks_${uid}`
+}
+
+function localTxsKey(uid: string): string {
+  return `untag_local_txs_${uid}`
+}
+
+function getOrInitLocalAccount(user: User, storedProfile: Profile): LocalAccountState {
+  const existing = readLocalJson<LocalAccountState | null>(localAccountKey(user.uid), null)
+  if (existing) {
+    return {
+      ...existing,
+      profile: { ...DEFAULT_PROFILE, ...storedProfile, ...existing.profile },
+    }
+  }
+  const now = new Date().toISOString()
+  const initial: LocalAccountState = {
+    profile: storedProfile,
+    credits: 5,
+    totalUntagged: 0,
+    email: user.email || undefined,
+    displayName: user.displayName || undefined,
+    createdAt: now,
+    updatedAt: now,
+  }
+  writeLocalJson(localAccountKey(user.uid), initial)
+  const welcomeTx: CreditTransaction = {
+    id: `welcome_${user.uid.slice(0, 10)}`,
+    uid: user.uid,
+    type: 'welcome_bonus',
+    creditsDelta: 5,
+    balanceAfter: 5,
+    descriptionNl: 'Welkomstcadeau: 5 gratis credits bij registratie',
+    descriptionEn: 'Welcome bonus: 5 free credits on registration',
+    createdAt: now,
+  }
+  writeLocalJson(localTxsKey(user.uid), [welcomeTx])
+  return initial
+}
+
 /**
  * Ensures the logged-in user has a profile document in Firestore (`profiles/{uid}`).
  * Newly created accounts automatically receive 5 free starter credits and a welcome transaction log.
  */
 export async function ensureUserAccount(user: User, storedProfile: Profile): Promise<UserAccountData> {
   if (!db) {
-    return {
-      profile: storedProfile,
-      credits: 5,
-      totalUntagged: 0,
-      email: user.email || undefined,
-      displayName: user.displayName || undefined,
-    }
+    return getOrInitLocalAccount(user, storedProfile)
   }
 
   const profileRef = doc(db, 'profiles', user.uid)
@@ -318,7 +386,15 @@ export async function ensureUserAccount(user: User, storedProfile: Profile): Pro
 }
 
 export async function saveUserProfileDefaults(user: User, nextProfile: Profile): Promise<void> {
-  if (!db) return
+  if (!db) {
+    const curr = getOrInitLocalAccount(user, nextProfile)
+    writeLocalJson(localAccountKey(user.uid), {
+      ...curr,
+      profile: nextProfile,
+      updatedAt: new Date().toISOString(),
+    })
+    return
+  }
   const profileRef = doc(db, 'profiles', user.uid)
   await setDoc(
     profileRef,
@@ -331,14 +407,18 @@ export async function saveUserProfileDefaults(user: User, nextProfile: Profile):
 }
 
 export async function fetchUntaggedTracks(uid: string): Promise<UntaggedTrackRecord[]> {
-  if (!db) return []
+  if (!db) {
+    return readLocalJson<UntaggedTrackRecord[]>(localTracksKey(uid), [])
+  }
   const q = query(collection(db, 'users', uid, 'untagged'), orderBy('createdAt', 'desc'))
   const snap = await getDocs(q)
   return snap.docs.map((d) => d.data() as UntaggedTrackRecord)
 }
 
 export async function fetchCreditTransactions(uid: string): Promise<CreditTransaction[]> {
-  if (!db) return []
+  if (!db) {
+    return readLocalJson<CreditTransaction[]>(localTxsKey(uid), [])
+  }
   const q = query(collection(db, 'users', uid, 'transactions'), orderBy('createdAt', 'desc'))
   const snap = await getDocs(q)
   return snap.docs.map((d) => d.data() as CreditTransaction)
@@ -466,6 +546,12 @@ export async function deleteUntaggedTrack(user: User, track: UntaggedTrackRecord
   }
   if (db) {
     await deleteDoc(doc(db, 'users', user.uid, 'untagged', track.id))
+  } else {
+    const tracks = readLocalJson<UntaggedTrackRecord[]>(localTracksKey(user.uid), [])
+    writeLocalJson(
+      localTracksKey(user.uid),
+      tracks.filter((item) => item.id !== track.id),
+    )
   }
 }
 
@@ -514,7 +600,36 @@ export async function spendCreditAndRecordUntaggedTrack(
   trackRecord: UntaggedTrackRecord,
 ): Promise<{ newCredits: number; transaction: CreditTransaction }> {
   if (!db) {
-    throw new Error('Firebase Firestore is niet geconfigureerd.')
+    const account = getOrInitLocalAccount(user, DEFAULT_PROFILE)
+    if (account.credits < 1) {
+      throw new Error('INSUFFICIENT_CREDITS')
+    }
+    const nextCredits = account.credits - 1
+    const now = new Date().toISOString()
+    const txId = `untag_${trackRecord.id}`
+    const creditTx: CreditTransaction = {
+      id: txId,
+      uid: user.uid,
+      type: 'untag_track',
+      creditsDelta: -1,
+      balanceAfter: nextCredits,
+      descriptionNl: `Track ge-untagged: ${trackRecord.title || trackRecord.cleanFilename}`,
+      descriptionEn: `Untagged track: ${trackRecord.title || trackRecord.cleanFilename}`,
+      trackId: trackRecord.id,
+      trackTitle: trackRecord.title || trackRecord.cleanFilename,
+      createdAt: now,
+    }
+    writeLocalJson(localAccountKey(user.uid), {
+      ...account,
+      credits: nextCredits,
+      totalUntagged: account.totalUntagged + 1,
+      updatedAt: now,
+    })
+    const tracks = readLocalJson<UntaggedTrackRecord[]>(localTracksKey(user.uid), [])
+    writeLocalJson(localTracksKey(user.uid), [trackRecord, ...tracks])
+    const txs = readLocalJson<CreditTransaction[]>(localTxsKey(user.uid), [])
+    writeLocalJson(localTxsKey(user.uid), [creditTx, ...txs])
+    return { newCredits: nextCredits, transaction: creditTx }
   }
 
   const profileRef = doc(db, 'profiles', user.uid)
@@ -573,7 +688,31 @@ export async function purchaseCreditPackage(
   pkg: CreditPackage,
 ): Promise<{ newCredits: number; transaction: CreditTransaction }> {
   if (!db) {
-    throw new Error('Firebase Firestore is niet geconfigureerd.')
+    const account = getOrInitLocalAccount(user, DEFAULT_PROFILE)
+    const nextCredits = account.credits + pkg.credits
+    const now = new Date().toISOString()
+    const txId = `pkg_${pkg.id}_${crypto.randomUUID().slice(0, 8)}`
+    const creditTx: CreditTransaction = {
+      id: txId,
+      uid: user.uid,
+      type: pkg.txType,
+      creditsDelta: pkg.credits,
+      balanceAfter: nextCredits,
+      descriptionNl: `${pkg.nameNl} Pakket aangeschaft (+${pkg.credits} credits)`,
+      descriptionEn: `Purchased ${pkg.nameEn} Package (+${pkg.credits} credits)`,
+      packageId: pkg.id,
+      amountEur: pkg.priceEur,
+      paymentProvider: 'instant_dev',
+      createdAt: now,
+    }
+    writeLocalJson(localAccountKey(user.uid), {
+      ...account,
+      credits: nextCredits,
+      updatedAt: now,
+    })
+    const txs = readLocalJson<CreditTransaction[]>(localTxsKey(user.uid), [])
+    writeLocalJson(localTxsKey(user.uid), [creditTx, ...txs])
+    return { newCredits: nextCredits, transaction: creditTx }
   }
 
   const profileRef = doc(db, 'profiles', user.uid)

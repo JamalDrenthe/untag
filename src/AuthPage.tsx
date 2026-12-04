@@ -41,6 +41,7 @@ interface AuthPageProps {
   onSwitchMode: (mode: 'login' | 'register') => void
   onBackToLanding: () => void
   onSuccess: () => void
+  onLocalAuth?: (email: string, displayName?: string) => void
 }
 
 function formatFirebaseAuthError(error: unknown, isNl: boolean): string {
@@ -86,6 +87,7 @@ export function AuthPage({
   onSwitchMode,
   onBackToLanding,
   onSuccess,
+  onLocalAuth,
 }: AuthPageProps) {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -101,19 +103,24 @@ export function AuthPage({
 
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!auth || !firebaseConfigured) {
-      setError(
-        isNl
-          ? 'Firebase authenticatie wordt momenteel geconfigureerd.'
-          : 'Firebase authentication is currently being configured.',
-      )
-      return
-    }
     if (!email.trim() || !password) {
       setError(
         isNl
           ? 'Vul je e-mailadres en wachtwoord in.'
           : 'Please enter your email address and password.',
+      )
+      return
+    }
+    if (!auth || !firebaseConfigured) {
+      if (onLocalAuth) {
+        onLocalAuth(email.trim(), name.trim() || undefined)
+        onSuccess()
+        return
+      }
+      setError(
+        isNl
+          ? 'Firebase authenticatie wordt momenteel geconfigureerd.'
+          : 'Firebase authentication is currently being configured.',
       )
       return
     }
@@ -141,6 +148,11 @@ export function AuthPage({
 
   const handleGoogleSignIn = async () => {
     if (!auth || !firebaseConfigured) {
+      if (onLocalAuth) {
+        onLocalAuth('studio@local.dev', 'Studio Producer')
+        onSuccess()
+        return
+      }
       setError(
         isNl
           ? 'Firebase authenticatie wordt momenteel geconfigureerd.'

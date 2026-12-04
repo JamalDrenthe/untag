@@ -300,6 +300,20 @@ function App() {
 
   useEffect(() => {
     if (!auth) {
+      try {
+        const raw = localStorage.getItem('untag_local_user')
+        if (raw) {
+          const parsed = JSON.parse(raw) as { uid: string; email?: string; displayName?: string }
+          setUser({
+            uid: parsed.uid || 'local-studio-user',
+            email: parsed.email || 'studio@local.dev',
+            displayName: parsed.displayName || 'Producer',
+            getIdToken: async () => '',
+          } as unknown as User)
+        }
+      } catch {
+        // Ignore invalid local user cache
+      }
       setAuthReady(true)
       return
     }
@@ -675,9 +689,33 @@ function App() {
     [addFiles, user, navigate],
   )
 
+  const handleLocalAuth = useCallback((email: string, displayName?: string) => {
+    const localSession = {
+      uid: 'local-studio-user',
+      email: email || 'studio@local.dev',
+      displayName: displayName || 'Producer',
+    }
+    try {
+      localStorage.setItem('untag_local_user', JSON.stringify(localSession))
+    } catch {
+      // Ignore storage error
+    }
+    setUser({
+      ...localSession,
+      getIdToken: async () => '',
+    } as unknown as User)
+  }, [])
+
   const handleSignOut = async () => {
     if (auth) {
       await signOut(auth)
+    } else {
+      try {
+        localStorage.removeItem('untag_local_user')
+      } catch {
+        // Ignore
+      }
+      setUser(null)
     }
     navigate('landing')
     showToast(isNl ? 'Je bent uitgelogd' : 'Signed out')
@@ -749,6 +787,7 @@ function App() {
           onSwitchMode={(nextMode) => navigate(nextMode)}
           onBackToLanding={() => navigate('landing')}
           onSuccess={() => navigate('dashboard', 'studio')}
+          onLocalAuth={handleLocalAuth}
         />
         {toastNode}
       </div>

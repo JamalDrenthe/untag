@@ -4,13 +4,11 @@ import { getFirestore } from 'firebase/firestore'
 import { getStorage } from 'firebase/storage'
 
 const config = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyDnwoljjioDBdieazMjUzJ-9InWQeUedjU',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'untag-dev.firebaseapp.com',
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'untag-dev',
-  storageBucket:
-    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'untag-dev.firebasestorage.app',
-  appId:
-    import.meta.env.VITE_FIREBASE_APP_ID || '1:679066005365:web:ffcb45f51566484211ed3c',
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || '',
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || '',
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || '',
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || '',
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || '',
 }
 
 export const firebaseConfigured = Boolean(
