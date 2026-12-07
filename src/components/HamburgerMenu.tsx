@@ -1,19 +1,21 @@
-import React, { useEffect } from 'react'
+import { useEffect } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowRight,
   AudioLines,
   ChevronRight,
   Coins,
-  Cpu,
+  FolderArchive,
   Globe2,
   HelpCircle,
   Home,
+  Image as ImageIcon,
   Layers,
   Library,
   LogIn,
   LogOut,
   Moon,
+  Music2,
   Scale,
   Settings2,
   Sun,
@@ -22,9 +24,10 @@ import {
   Zap,
 } from 'lucide-react'
 import type { Language } from '../translations'
+import type { LandingCategory } from '../PortalHomePage'
 import { drawerSpring, snappySpring, useResponsiveMotion } from './MotionPrimitives'
 
-export type NavContext = 'landing' | 'auth' | 'dashboard'
+export type NavContext = 'portal' | 'landing' | 'auth' | 'dashboard'
 export type DashboardTabId = 'studio' | 'untagged' | 'credits' | 'profile'
 
 interface HamburgerTriggerProps {
@@ -97,8 +100,10 @@ interface HamburgerDrawerProps {
   untaggedCount?: number
   // Navigation callbacks
   activeDashboardTab?: DashboardTabId
+  activeLandingCategory?: LandingCategory
   authMode?: 'login' | 'register'
   onNavigateDashboardTab?: (tab: DashboardTabId) => void
+  onSelectLandingCategory?: (category: LandingCategory) => void
   onGoLanding?: () => void
   onGoLogin?: () => void
   onGoRegister?: () => void
@@ -140,8 +145,10 @@ export function HamburgerDrawer({
   studioQueueCount = 0,
   untaggedCount = 0,
   activeDashboardTab = 'studio',
+  activeLandingCategory,
   authMode = 'login',
   onNavigateDashboardTab,
+  onSelectLandingCategory,
   onGoLanding,
   onGoLogin,
   onGoRegister,
@@ -170,11 +177,10 @@ export function HamburgerDrawer({
     }
   }, [isOpen, onClose])
 
-  const handleSectionAnchor = (e: React.MouseEvent<HTMLAnchorElement>, hash: string) => {
-    e.preventDefault()
+  const handleSectionScroll = (selector: string) => {
     onClose()
     window.setTimeout(() => {
-      const el = document.querySelector(hash)
+      const el = document.querySelector(selector)
       if (el) {
         el.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' })
       } else if (onGoLanding) {
@@ -183,42 +189,76 @@ export function HamburgerDrawer({
     }, 80)
   }
 
+  const categoryLinks: Array<{
+    id: LandingCategory
+    icon: typeof Music2
+    label: string
+    sub: string
+  }> = [
+    {
+      id: 'music',
+      icon: Music2,
+      label: 'Music',
+      sub: 'MP3 / WAV',
+    },
+    {
+      id: 'beeld',
+      icon: ImageIcon,
+      label: 'Beeld',
+      sub: 'JPG, PNG, PDF, MP4',
+    },
+    {
+      id: 'zip',
+      icon: FolderArchive,
+      label: 'Zip',
+      sub: 'ZIP Archieven',
+    },
+  ]
+
   const landingLinks = [
+    ...(activeLandingCategory === 'beeld' || activeLandingCategory === 'zip'
+      ? [
+          {
+            href: '#studio',
+            icon: Zap,
+            label: activeLandingCategory === 'beeld' ? 'Beeld Studio' : 'Zip Studio',
+            sub: isNl ? 'Upload, bewerk & schoon bestanden' : 'Upload, edit & clean files',
+          },
+        ]
+      : []),
     {
       href: '#showcase',
       icon: AudioLines,
       label: isNl ? 'Voor & Na Demo' : 'Before & After Demo',
-      sub: isNl ? 'Zie hoe AI-tags verdwijnen' : 'See hidden AI tags vanish',
+      sub: isNl ? 'Zie wat er wordt opgeschoond' : 'See what gets cleaned',
     },
     {
       href: '#features',
       icon: Layers,
       label: isNl ? 'Mogelijkheden' : 'Capabilities',
-      sub: isNl ? 'Bit-perfect MP3 & WAV chirurgie' : 'Bit-perfect MP3 & WAV surgery',
+      sub: isNl ? 'Bitperfecte metadata chirurgie' : 'Bit-perfect metadata surgery',
     },
     {
       href: '#how-it-works',
       icon: Zap,
       label: isNl ? 'Hoe het werkt' : 'How it works',
-      sub: isNl ? 'In 3 stappen schone masters' : 'Clean masters in 3 steps',
+      sub: isNl ? 'In 3 stappen schone bestanden' : 'Clean files in 3 steps',
     },
-    {
-      href: '#engine',
-      icon: Cpu,
-      label: 'untag DSP Engine',
-      sub: isNl ? 'BPM & Camelot Key analyse' : 'BPM & Camelot Key analysis',
-    },
-    {
-      href: '#comparison',
-      icon: Scale,
-      label: isNl ? 'Vergelijking' : 'Comparison',
-      sub: isNl ? 'untag vs. klassieke tools' : 'untag vs. legacy software',
-    },
+    ...(activeLandingCategory === 'music'
+      ? [
+          {
+            href: '#comparison',
+            icon: Scale,
+            label: isNl ? 'Vergelijking' : 'Comparison',
+            sub: isNl ? 'untag vs. klassieke tools' : 'untag vs. legacy software',
+          },
+        ]
+      : []),
     {
       href: '#faq',
       icon: HelpCircle,
       label: isNl ? 'Veelgestelde vragen' : 'FAQ',
-      sub: isNl ? 'Antwoorden over privacy & audio' : 'Answers on privacy & audio',
+      sub: isNl ? 'Antwoorden over privacy & formats' : 'Answers on privacy & formats',
     },
   ]
 
@@ -427,38 +467,85 @@ export function HamburgerDrawer({
                     })}
                   </motion.div>
 
-                  {onGoLanding && (
+                  {(onGoLanding || onSelectLandingCategory) && (
                     <div className="drawer-secondary-block">
-                      <button
-                        type="button"
-                        className="drawer-subtle-link"
-                        onClick={() => {
-                          onGoLanding()
-                          onClose()
-                        }}
+                      <div className="drawer-section-label">
+                        {isNl ? 'LANDINGSPAGINA’S' : 'LANDING PAGES'}
+                      </div>
+                      <motion.div
+                        className="drawer-nav-list"
+                        variants={listContainerVariants}
+                        initial="hidden"
+                        animate="visible"
                       >
-                        <Home size={15} />
-                        <span>{isNl ? 'Terug naar publieke website' : 'Back to public website'}</span>
-                      </button>
+                        {onGoLanding && (
+                          <motion.button
+                            type="button"
+                            variants={listItemVariants}
+                            whileTap={{ scale: 0.985 }}
+                            className="drawer-nav-item"
+                            onClick={() => {
+                              onGoLanding()
+                              onClose()
+                            }}
+                          >
+                            <span className="drawer-nav-icon">
+                              <Home size={17} />
+                            </span>
+                            <span className="drawer-nav-text">
+                              <span className="drawer-nav-title">
+                                {isNl ? 'Home' : 'Portal Home'}
+                              </span>
+                              <span className="drawer-nav-sub">
+                                {isNl ? 'Keuzemenu alle categorieën' : 'All categories selector'}
+                              </span>
+                            </span>
+                            <ChevronRight size={16} className="drawer-nav-arrow" />
+                          </motion.button>
+                        )}
+                        {onSelectLandingCategory &&
+                          categoryLinks.map((cat) => {
+                            const Icon = cat.icon
+                            return (
+                              <motion.button
+                                key={cat.id}
+                                type="button"
+                                variants={listItemVariants}
+                                whileTap={{ scale: 0.985 }}
+                                className="drawer-nav-item"
+                                onClick={() => {
+                                  onSelectLandingCategory(cat.id)
+                                  onClose()
+                                }}
+                              >
+                                <span className="drawer-nav-icon">
+                                  <Icon size={17} />
+                                </span>
+                                <span className="drawer-nav-text">
+                                  <span className="drawer-nav-title">{cat.label}</span>
+                                  <span className="drawer-nav-sub">{cat.sub}</span>
+                                </span>
+                                <ChevronRight size={16} className="drawer-nav-arrow" />
+                              </motion.button>
+                            )
+                          })}
+                      </motion.div>
                     </div>
                   )}
                 </>
               )}
 
-              {/* ── LANDING CONTEXT ── */}
-              {context === 'landing' && (
+              {/* ── PORTAL & LANDING CONTEXT ── */}
+              {(context === 'portal' || context === 'landing') && (
                 <>
                   <div className="drawer-cta-card">
                     <div className="drawer-cta-badge">
-                      <span className="landing-badge-dot" />
                       <span>
                         {isAuthenticated
                           ? isNl
                             ? 'Ingelogd op Studio'
                             : 'Signed in to Studio'
-                          : isNl
-                            ? '5 Gratis Credits bij Registratie'
-                            : '5 Free Credits on Registration'}
+                          : 'untag Studio Account'}
                       </span>
                     </div>
 
@@ -473,7 +560,7 @@ export function HamburgerDrawer({
                         }}
                       >
                         <Zap size={16} />
-                        <span>{isNl ? 'Open Studio Dashboard' : 'Open Studio Dashboard'}</span>
+                        <span>Open Studio Dashboard</span>
                         <ArrowRight size={16} />
                       </motion.button>
                     ) : (
@@ -488,9 +575,7 @@ export function HamburgerDrawer({
                           }}
                         >
                           <UserPlus size={16} />
-                          <span>
-                            {isNl ? 'Gratis Registreren (+5)' : 'Register Free (+5)'}
-                          </span>
+                          <span>{isNl ? 'Gratis Registreren' : 'Register Free'}</span>
                         </motion.button>
                         <motion.button
                           type="button"
@@ -509,39 +594,107 @@ export function HamburgerDrawer({
                   </div>
 
                   <div className="drawer-section-label">
-                    {isNl ? 'ONTDEK UNTAG' : 'EXPLORE UNTAG'}
+                    {isNl ? 'LANDINGSPAGINA’S' : 'LANDING PAGES'}
                   </div>
 
-                  <motion.nav
+                  <motion.div
                     className="drawer-nav-list"
                     variants={listContainerVariants}
                     initial="hidden"
                     animate="visible"
-                    aria-label={isNl ? 'Paginanavigatie' : 'Page navigation'}
                   >
-                    {landingLinks.map((item) => {
-                      const Icon = item.icon
+                    {onGoLanding && (
+                      <motion.button
+                        type="button"
+                        variants={listItemVariants}
+                        whileTap={{ scale: 0.985 }}
+                        className={`drawer-nav-item ${context === 'portal' ? 'is-active' : ''}`}
+                        onClick={() => {
+                          onGoLanding()
+                          onClose()
+                        }}
+                      >
+                        <span className="drawer-nav-icon">
+                          <Home size={17} />
+                        </span>
+                        <span className="drawer-nav-text">
+                          <span className="drawer-nav-title">
+                            {isNl ? 'Home' : 'Portal Home'}
+                          </span>
+                          <span className="drawer-nav-sub">
+                            {isNl ? 'Keuzemenu alle categorieën' : 'All categories selector'}
+                          </span>
+                        </span>
+                        <ChevronRight size={16} className="drawer-nav-arrow" />
+                      </motion.button>
+                    )}
+
+                    {categoryLinks.map((cat) => {
+                      const Icon = cat.icon
+                      const isActive = context === 'landing' && activeLandingCategory === cat.id
                       return (
-                        <motion.a
-                          key={item.href}
-                          href={item.href}
+                        <motion.button
+                          key={cat.id}
+                          type="button"
                           variants={listItemVariants}
                           whileTap={{ scale: 0.985 }}
-                          className="drawer-nav-item"
-                          onClick={(e) => handleSectionAnchor(e, item.href)}
+                          className={`drawer-nav-item ${isActive ? 'is-active' : ''}`}
+                          onClick={() => {
+                            onSelectLandingCategory?.(cat.id)
+                            onClose()
+                          }}
                         >
                           <span className="drawer-nav-icon">
                             <Icon size={17} />
                           </span>
                           <span className="drawer-nav-text">
-                            <span className="drawer-nav-title">{item.label}</span>
-                            <span className="drawer-nav-sub">{item.sub}</span>
+                            <span className="drawer-nav-title">{cat.label}</span>
+                            <span className="drawer-nav-sub">{cat.sub}</span>
                           </span>
                           <ChevronRight size={16} className="drawer-nav-arrow" />
-                        </motion.a>
+                        </motion.button>
                       )
                     })}
-                  </motion.nav>
+                  </motion.div>
+
+                  {context === 'landing' && (
+                    <>
+                      <div className="drawer-section-label" style={{ marginTop: 18 }}>
+                        {isNl ? 'OP DEZE PAGINA' : 'ON THIS PAGE'}
+                      </div>
+
+                      <motion.nav
+                        className="drawer-nav-list"
+                        variants={listContainerVariants}
+                        initial="hidden"
+                        animate="visible"
+                        aria-label={isNl ? 'Paginanavigatie' : 'Page navigation'}
+                      >
+                        {landingLinks.map((item) => {
+                          const Icon = item.icon
+                          return (
+                            <motion.button
+                              key={item.href}
+                              type="button"
+                              variants={listItemVariants}
+                              whileTap={{ scale: 0.985 }}
+                              className="drawer-nav-item"
+                              onClick={() => handleSectionScroll(item.href)}
+                            >
+                              <span className="drawer-nav-icon">
+                                <Icon size={17} />
+                              </span>
+                              <span className="drawer-nav-text">
+                                <span className="drawer-nav-title">{item.label}</span>
+                                <span className="drawer-nav-sub">{item.sub}</span>
+                              </span>
+                              <ChevronRight size={16} className="drawer-nav-arrow" />
+                            </motion.button>
+                          )
+                        })}
+                      </motion.nav>
+                    </>
+                  )}
                 </>
               )}
 
@@ -596,10 +749,10 @@ export function HamburgerDrawer({
                       </span>
                       <span className="drawer-nav-text">
                         <span className="drawer-nav-title">
-                          {isNl ? 'Gratis Registreren (+5 Credits)' : 'Register Free (+5 Credits)'}
+                          {isNl ? 'Gratis Registreren' : 'Register Free'}
                         </span>
                         <span className="drawer-nav-sub">
-                          {isNl ? 'Nieuw account met 5 welkomst-credits' : 'New account with 5 welcome credits'}
+                          {isNl ? 'Maak een nieuw Studio account aan' : 'Create a new Studio account'}
                         </span>
                       </span>
                       <ChevronRight size={16} className="drawer-nav-arrow" />
@@ -620,14 +773,41 @@ export function HamburgerDrawer({
                       </span>
                       <span className="drawer-nav-text">
                         <span className="drawer-nav-title">
-                          {isNl ? 'Terug naar Website' : 'Back to Website'}
+                          {isNl ? 'Home' : 'Portal Home'}
                         </span>
                         <span className="drawer-nav-sub">
-                          {isNl ? 'Bekijk demo, features & FAQ' : 'Explore demo, features & FAQ'}
+                          {isNl ? 'Keuzemenu alle categorieën' : 'All categories selector'}
                         </span>
                       </span>
                       <ChevronRight size={16} className="drawer-nav-arrow" />
                     </motion.button>
+
+                    {onSelectLandingCategory &&
+                      categoryLinks.map((cat) => {
+                        const Icon = cat.icon
+                        return (
+                          <motion.button
+                            key={cat.id}
+                            type="button"
+                            variants={listItemVariants}
+                            whileTap={{ scale: 0.985 }}
+                            className="drawer-nav-item"
+                            onClick={() => {
+                              onSelectLandingCategory(cat.id)
+                              onClose()
+                            }}
+                          >
+                            <span className="drawer-nav-icon">
+                              <Icon size={17} />
+                            </span>
+                            <span className="drawer-nav-text">
+                              <span className="drawer-nav-title">{cat.label}</span>
+                              <span className="drawer-nav-sub">{cat.sub}</span>
+                            </span>
+                            <ChevronRight size={16} className="drawer-nav-arrow" />
+                          </motion.button>
+                        )
+                      })}
                   </motion.div>
                 </>
               )}

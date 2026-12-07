@@ -1,82 +1,450 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
     function isSignedIn() {
       return request.auth != null;
     }
 
-    function isOwner(uid) {
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwnerRead(uid) {
       return isSignedIn() && request.auth.uid == uid;
     }
 
-    // User profile & credit balance
-    match /profiles/{uid} {
-      allow read: if isOwner(uid);
+    function isVerifiedOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
 
-      // Initial profile creation: must belong to uid, and initial credits must be exactly 5 (free starter credits) or not set
-      allow create: if isOwner(uid)
-        && (!('credits' in request.resource.data) || (request.resource.data.credits is int && request.resource.data.credits == 5))
-        && (!('totalUntagged' in request.resource.data) || (request.resource.data.totalUntagged is int && request.resource.data.totalUntagged == 0));
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
 
-      // Profile updates:
-      // 1) Updating profile metadata defaults without changing credits
-      // 2) Spending 1 credit to untag a track (credits decremented by 1)
-      // 3) Purchasing an official credit package (+10, +50, or +200 credits)
-      allow update: if isOwner(uid) && (
-        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['credits']))
-        || (
-          request.resource.data.credits is int
-          && resource.data.credits is int
-          && (
-            request.resource.data.credits == resource.data.credits - 1
-            || request.resource.data.credits == resource.data.credits + 10
-            || request.resource.data.credits == resource.data.credits + 50
-            || request.resource.data.credits == resource.data.credits + 200
-          )
-          && request.resource.data.credits >= 0
-        )
+    function isShortString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function currentUsedBytes() {
+      return ('storageUsedBytes' in existing() && existing().storageUsedBytes is int)
+        ? existing().storageUsedBytes
+        : 0;
+    }
+
+    function currentQuotaBytes() {
+      return ('storageQuotaBytes' in existing() && existing().storageQuotaBytes is int)
+        ? existing().storageQuotaBytes
+        : 524288000;
+    }
+
+    function currentMusicCount() {
+      return ('totalMusicCleaned' in existing() && existing().totalMusicCleaned is int)
+        ? existing().totalMusicCleaned
+        : 0;
+    }
+
+    function currentBeeldCount() {
+      return ('totalBeeldCleaned' in existing() && existing().totalBeeldCleaned is int)
+        ? existing().totalBeeldCleaned
+        : 0;
+    }
+
+    function currentZipCount() {
+      return ('totalZipCleaned' in existing() && existing().totalZipCleaned is int)
+        ? existing().totalZipCleaned
+        : 0;
+    }
+
+    function currentMusicBytes() {
+      return ('storageMusicBytes' in existing() && existing().storageMusicBytes is int)
+        ? existing().storageMusicBytes
+        : 0;
+    }
+
+    function currentBeeldBytes() {
+      return ('storageBeeldBytes' in existing() && existing().storageBeeldBytes is int)
+        ? existing().storageBeeldBytes
+        : 0;
+    }
+
+    function currentZipBytes() {
+      return ('storageZipBytes' in existing() && existing().storageZipBytes is int)
+        ? existing().storageZipBytes
+        : 0;
+    }
+
+    function isValidCard(card) {
+      return card == null || (
+        card is map
+        && card.keys().hasAll(['brand', 'last4', 'expMonth', 'expYear', 'cardholderName', 'status', 'savedAt'])
+        && card.keys().hasOnly(['brand', 'last4', 'expMonth', 'expYear', 'cardholderName', 'status', 'savedAt', 'verifiedAt'])
+        && card.brand in ['Visa', 'Mastercard', 'Amex', 'Discover', 'Card']
+        && card.last4 is string && card.last4.size() == 4
+        && card.expMonth is int && card.expMonth >= 1 && card.expMonth <= 12
+        && card.expYear is int && card.expYear >= 2024 && card.expYear <= 2099
+        && isShortString(card.cardholderName, 140)
+        && card.status in ['pending', 'verified']
+        && isShortString(card.savedAt, 40)
+        && (!('verifiedAt' in card) || isShortString(card.verifiedAt, 40))
       );
+    }
+
+    function isValidProfile(data) {
+      return data.keys().hasAll(['credits', 'totalUntagged', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'grouping', 'artist', 'album_artist', 'conductor', 'remixer', 'composer', 'lyricist',
+          'original_artist', 'album', 'disc', 'compilation', 'genre', 'bpm', 'initialkey', 'mood',
+          'title-sort', 'artist-sort', 'album-sort', 'composer-sort', 'language', 'media_type',
+          'isrc', 'publisher', 'copyright', 'producer_rights', 'encoded_by', 'comment', 'website',
+          'audio_source_url', 'credits', 'totalUntagged', 'totalMusicCleaned', 'totalBeeldCleaned',
+          'totalZipCleaned', 'storageUsedBytes', 'storageMusicBytes', 'storageBeeldBytes',
+          'storageZipBytes', 'storageQuotaBytes', 'paymentCard', 'cardVerificationBonusGranted',
+          'email', 'displayName', 'createdAt', 'updatedAt'
+        ])
+        && data.credits is int && data.credits >= 0 && data.credits <= 100000
+        && data.totalUntagged is int && data.totalUntagged >= 0 && data.totalUntagged <= 1000000
+        && (!('totalMusicCleaned' in data) || (data.totalMusicCleaned is int && data.totalMusicCleaned >= 0))
+        && (!('totalBeeldCleaned' in data) || (data.totalBeeldCleaned is int && data.totalBeeldCleaned >= 0))
+        && (!('totalZipCleaned' in data) || (data.totalZipCleaned is int && data.totalZipCleaned >= 0))
+        && (!('storageQuotaBytes' in data) || (data.storageQuotaBytes is int && data.storageQuotaBytes >= 104857600 && data.storageQuotaBytes <= 109951162777600))
+        && (!('storageUsedBytes' in data) || (data.storageUsedBytes is int && data.storageUsedBytes >= 0 && (!('storageQuotaBytes' in data) || data.storageUsedBytes <= data.storageQuotaBytes)))
+        && (!('storageMusicBytes' in data) || (data.storageMusicBytes is int && data.storageMusicBytes >= 0 && (!('storageQuotaBytes' in data) || data.storageMusicBytes <= data.storageQuotaBytes)))
+        && (!('storageBeeldBytes' in data) || (data.storageBeeldBytes is int && data.storageBeeldBytes >= 0 && (!('storageQuotaBytes' in data) || data.storageBeeldBytes <= data.storageQuotaBytes)))
+        && (!('storageZipBytes' in data) || (data.storageZipBytes is int && data.storageZipBytes >= 0 && (!('storageQuotaBytes' in data) || data.storageZipBytes <= data.storageQuotaBytes)))
+        && (!('paymentCard' in data) || isValidCard(data.paymentCard))
+        && (!('cardVerificationBonusGranted' in data) || data.cardVerificationBonusGranted is bool)
+        && (!('email' in data) || isShortString(data.email, 254))
+        && (!('displayName' in data) || isShortString(data.displayName, 140))
+        && (!('grouping' in data) || isShortString(data.grouping, 300))
+        && (!('artist' in data) || isShortString(data.artist, 300))
+        && (!('album_artist' in data) || isShortString(data.album_artist, 300))
+        && (!('conductor' in data) || isShortString(data.conductor, 300))
+        && (!('remixer' in data) || isShortString(data.remixer, 300))
+        && (!('composer' in data) || isShortString(data.composer, 300))
+        && (!('lyricist' in data) || isShortString(data.lyricist, 300))
+        && (!('original_artist' in data) || isShortString(data.original_artist, 300))
+        && (!('album' in data) || isShortString(data.album, 300))
+        && (!('disc' in data) || isShortString(data.disc, 40))
+        && (!('compilation' in data) || isShortString(data.compilation, 20))
+        && (!('genre' in data) || isShortString(data.genre, 120))
+        && (!('bpm' in data) || isShortString(data.bpm, 40))
+        && (!('initialkey' in data) || isShortString(data.initialkey, 40))
+        && (!('mood' in data) || isShortString(data.mood, 120))
+        && (!('title-sort' in data) || isShortString(data['title-sort'], 300))
+        && (!('artist-sort' in data) || isShortString(data['artist-sort'], 300))
+        && (!('album-sort' in data) || isShortString(data['album-sort'], 300))
+        && (!('composer-sort' in data) || isShortString(data['composer-sort'], 300))
+        && (!('language' in data) || isShortString(data.language, 40))
+        && (!('media_type' in data) || isShortString(data.media_type, 80))
+        && (!('isrc' in data) || isShortString(data.isrc, 80))
+        && (!('publisher' in data) || isShortString(data.publisher, 300))
+        && (!('copyright' in data) || isShortString(data.copyright, 300))
+        && (!('producer_rights' in data) || isShortString(data.producer_rights, 300))
+        && (!('encoded_by' in data) || isShortString(data.encoded_by, 300))
+        && (!('comment' in data) || isShortString(data.comment, 500))
+        && (!('website' in data) || isShortString(data.website, 300))
+        && (!('audio_source_url' in data) || isShortString(data.audio_source_url, 300))
+        && isShortString(data.createdAt, 40)
+        && isShortString(data.updatedAt, 40);
+    }
+
+    function isBoundedList(listVal, maxItems) {
+      return listVal is list && listVal.size() <= maxItems && (listVal.size() == 0 || listVal[0] is map);
+    }
+
+    function isValidUntaggedItem(data, uid, trackId) {
+      return data.keys().hasAll([
+          'id', 'uid', 'originalFilename', 'cleanFilename', 'format',
+          'sizeBytes', 'storageProvider', 'createdAt', 'removedDirtyTagsCount', 'writtenTagsCount'
+        ])
+        && data.keys().hasOnly([
+          'id', 'uid', 'category', 'title', 'artist', 'album', 'genre', 'originalFilename',
+          'cleanFilename', 'format', 'mimeType', 'sizeBytes', 'originalSizeBytes', 'duration',
+          'bpm', 'initialkey', 'camelotKey', 'displayKey', 'presetUsed', 'originalSha256',
+          'outputSha256', 'removedDirtyTagsCount', 'removedDirtyTags', 'writtenTagsCount',
+          'writtenTags', 'modifiedCount', 'addedCount', 'remainingCount', 'contentIntegrityOk',
+          'contentIntegrityDetails', 'summary', 'modifiedTags', 'addedTags', 'remainingTags',
+          'nestedReports', 'resultItems', 'audioInfo', 'storageProvider', 'storageKey',
+          'downloadUrl', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.id == trackId
+        && data.uid == uid
+        && (!('category' in data) || data.category in ['music', 'beeld', 'zip'])
+        && data.format in ['mp3', 'wav', 'jpg', 'jpeg', 'png', 'pdf', 'mp4', 'zip']
+        && (!('title' in data) || isShortString(data.title, 260))
+        && (!('artist' in data) || isShortString(data.artist, 260))
+        && (!('album' in data) || isShortString(data.album, 260))
+        && (!('genre' in data) || isShortString(data.genre, 120))
+        && isShortString(data.originalFilename, 260) && data.originalFilename.size() >= 1
+        && isShortString(data.cleanFilename, 260) && data.cleanFilename.size() >= 1
+        && (!('mimeType' in data) || isShortString(data.mimeType, 120))
+        && data.sizeBytes is int && data.sizeBytes >= 0 && data.sizeBytes <= 104857600
+        && (!('originalSizeBytes' in data) || (data.originalSizeBytes is int && data.originalSizeBytes >= 0 && data.originalSizeBytes <= 104857600))
+        && (!('duration' in data) || ((data.duration is int || data.duration is float) && data.duration >= 0 && data.duration <= 864000))
+        && (!('bpm' in data) || isShortString(data.bpm, 40))
+        && (!('initialkey' in data) || isShortString(data.initialkey, 40))
+        && (!('camelotKey' in data) || isShortString(data.camelotKey, 40))
+        && (!('displayKey' in data) || isShortString(data.displayKey, 60))
+        && (!('presetUsed' in data) || isShortString(data.presetUsed, 64))
+        && (!('originalSha256' in data) || isShortString(data.originalSha256, 128))
+        && (!('outputSha256' in data) || isShortString(data.outputSha256, 128))
+        && data.removedDirtyTagsCount is int && data.removedDirtyTagsCount >= 0 && data.removedDirtyTagsCount <= 10000
+        && data.writtenTagsCount is int && data.writtenTagsCount >= 0 && data.writtenTagsCount <= 1000
+        && (!('modifiedCount' in data) || (data.modifiedCount is int && data.modifiedCount >= 0 && data.modifiedCount <= 10000))
+        && (!('addedCount' in data) || (data.addedCount is int && data.addedCount >= 0 && data.addedCount <= 10000))
+        && (!('remainingCount' in data) || (data.remainingCount is int && data.remainingCount >= 0 && data.remainingCount <= 10000))
+        && (!('contentIntegrityOk' in data) || data.contentIntegrityOk is bool)
+        && (!('removedDirtyTags' in data) || isBoundedList(data.removedDirtyTags, 60))
+        && (!('resultItems' in data) || isBoundedList(data.resultItems, 80))
+        && (!('modifiedTags' in data) || isBoundedList(data.modifiedTags, 50))
+        && (!('addedTags' in data) || isBoundedList(data.addedTags, 50))
+        && (!('remainingTags' in data) || isBoundedList(data.remainingTags, 50))
+        && (!('nestedReports' in data) || isBoundedList(data.nestedReports, 60))
+        && (!('writtenTags' in data) || (data.writtenTags is map && data.writtenTags.keys().size() <= 100))
+        && (!('summary' in data) || (data.summary is map && data.summary.keys().size() <= 40))
+        && (!('audioInfo' in data) || (data.audioInfo is map && data.audioInfo.keys().size() <= 20))
+        && (!('contentIntegrityDetails' in data) || isShortString(data.contentIntegrityDetails, 500))
+        && data.storageProvider in ['r2', 'firebase', 'local']
+        && (!('storageKey' in data) || isShortString(data.storageKey, 400))
+        && (!('downloadUrl' in data) || isShortString(data.downloadUrl, 1200))
+        && isShortString(data.createdAt, 40);
+    }
+
+    function isValidTransaction(data, uid, txId) {
+      return data.keys().hasAll(['id', 'uid', 'type', 'creditsDelta', 'balanceAfter', 'descriptionNl', 'descriptionEn', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'uid', 'type', 'creditsDelta', 'balanceAfter', 'descriptionNl', 'descriptionEn',
+          'packageId', 'amountEur', 'trackId', 'trackTitle', 'category', 'sizeBytes', 'storageDeltaBytes',
+          'paymentProvider', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.id == txId
+        && data.uid == uid
+        && data.type in [
+          'welcome_bonus', 'card_verification_bonus', 'untag_track',
+          'untag_beeld', 'untag_zip', 'purchase_starter', 'purchase_producer', 'purchase_studio',
+          'purchase_storage_1gb', 'purchase_storage_1tb'
+        ]
+        && data.creditsDelta is int
+        && data.balanceAfter is int && data.balanceAfter >= 0
+        && isShortString(data.descriptionNl, 320)
+        && isShortString(data.descriptionEn, 320)
+        && (!('packageId' in data) || isShortString(data.packageId, 64))
+        && (!('amountEur' in data) || ((data.amountEur is int || data.amountEur is float) && data.amountEur >= 0 && data.amountEur <= 10000))
+        && (!('paymentProvider' in data) || data.paymentProvider in ['instant_dev', 'stripe', 'mollie', 'card_verification'])
+        && (!('category' in data) || data.category in ['music', 'beeld', 'zip'])
+        && (!('sizeBytes' in data) || (data.sizeBytes is int && data.sizeBytes >= 0 && data.sizeBytes <= 104857600))
+        && (!('storageDeltaBytes' in data) || (data.storageDeltaBytes is int && data.storageDeltaBytes > 0 && data.storageDeltaBytes <= 1099511627776))
+        && (!('trackId' in data) || isShortString(data.trackId, 128))
+        && (!('trackTitle' in data) || isShortString(data.trackTitle, 260))
+        && isShortString(data.createdAt, 40)
+        && (
+          (data.type == 'welcome_bonus' && data.creditsDelta == 5)
+          || (data.type == 'card_verification_bonus' && data.creditsDelta == 5)
+          || (data.type == 'untag_track' && data.creditsDelta == -1)
+          || (data.type == 'untag_beeld' && data.creditsDelta == 0)
+          || (data.type == 'untag_zip' && data.creditsDelta == 0)
+          || (data.type == 'purchase_starter' && data.creditsDelta == 10)
+          || (data.type == 'purchase_producer' && data.creditsDelta == 50)
+          || (data.type == 'purchase_studio' && data.creditsDelta == 200)
+          || (data.type == 'purchase_storage_1gb' && data.creditsDelta == 0 && 'storageDeltaBytes' in data && data.storageDeltaBytes == 1073741824)
+          || (data.type == 'purchase_storage_1tb' && data.creditsDelta == 0 && 'storageDeltaBytes' in data && data.storageDeltaBytes == 1099511627776)
+        );
+    }
+
+    // User profile, credit balance, and Music/Beeld/Zip storage quota
+    match /profiles/{uid} {
+      allow get: if isOwnerRead(uid) && isValidId(uid);
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(uid)
+        && isValidId(uid)
+        && isValidProfile(incoming())
+        && incoming().credits == 5
+        && incoming().totalUntagged == 0
+        && (!('totalMusicCleaned' in incoming()) || incoming().totalMusicCleaned == 0)
+        && (!('totalBeeldCleaned' in incoming()) || incoming().totalBeeldCleaned == 0)
+        && (!('totalZipCleaned' in incoming()) || incoming().totalZipCleaned == 0)
+        && (!('storageUsedBytes' in incoming()) || incoming().storageUsedBytes == 0)
+        && (!('storageMusicBytes' in incoming()) || incoming().storageMusicBytes == 0)
+        && (!('storageBeeldBytes' in incoming()) || incoming().storageBeeldBytes == 0)
+        && (!('storageZipBytes' in incoming()) || incoming().storageZipBytes == 0)
+        && (!('storageQuotaBytes' in incoming()) || incoming().storageQuotaBytes == 524288000)
+        && (!('cardVerificationBonusGranted' in incoming()) || incoming().cardVerificationBonusGranted == false)
+        && (!('paymentCard' in incoming()) || incoming().paymentCard == null);
+
+      allow update: if isVerifiedOwner(uid)
+        && isValidId(uid)
+        && isValidProfile(incoming())
+        && incoming().createdAt == existing().createdAt
+        && (
+          // Action 1: Update studio profile defaults
+          (incoming().diff(existing()).affectedKeys().hasOnly([
+            'grouping', 'artist', 'album_artist', 'conductor', 'remixer', 'composer', 'lyricist',
+            'original_artist', 'album', 'disc', 'compilation', 'genre', 'bpm', 'initialkey', 'mood',
+            'title-sort', 'artist-sort', 'album-sort', 'composer-sort', 'language', 'media_type',
+            'isrc', 'publisher', 'copyright', 'producer_rights', 'encoded_by', 'comment', 'website',
+            'audio_source_url', 'updatedAt'
+          ]))
+          // Action 2: Backfill storage quota fields for legacy accounts created before Beeld & Zip expansion
+          || (
+            !('storageQuotaBytes' in existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'totalMusicCleaned', 'totalBeeldCleaned', 'totalZipCleaned',
+              'storageUsedBytes', 'storageMusicBytes', 'storageBeeldBytes', 'storageZipBytes',
+              'storageQuotaBytes', 'updatedAt'
+            ])
+            && incoming().storageQuotaBytes == 524288000
+          )
+          // Action 3: Untag Music track (-1 credit + record Music storage usage)
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'credits', 'totalUntagged', 'totalMusicCleaned', 'storageUsedBytes', 'storageMusicBytes', 'updatedAt'
+            ])
+            && incoming().credits == existing().credits - 1
+            && incoming().totalUntagged == existing().totalUntagged + 1
+            && incoming().totalMusicCleaned == currentMusicCount() + 1
+            && incoming().storageUsedBytes >= currentUsedBytes()
+            && incoming().storageMusicBytes >= currentMusicBytes()
+            && (incoming().storageUsedBytes - currentUsedBytes()) == (incoming().storageMusicBytes - currentMusicBytes())
+          )
+          // Action 4: Clean Beeld asset (JPG/PNG/PDF/MP4 -> record Beeld storage usage)
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'totalUntagged', 'totalBeeldCleaned', 'storageUsedBytes', 'storageBeeldBytes', 'updatedAt'
+            ])
+            && incoming().totalUntagged == existing().totalUntagged + 1
+            && incoming().totalBeeldCleaned == currentBeeldCount() + 1
+            && incoming().storageUsedBytes >= currentUsedBytes()
+            && incoming().storageBeeldBytes >= currentBeeldBytes()
+            && (incoming().storageUsedBytes - currentUsedBytes()) == (incoming().storageBeeldBytes - currentBeeldBytes())
+          )
+          // Action 5: Clean Zip archive (ZIP -> record Zip storage usage)
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'totalUntagged', 'totalZipCleaned', 'storageUsedBytes', 'storageZipBytes', 'updatedAt'
+            ])
+            && incoming().totalUntagged == existing().totalUntagged + 1
+            && incoming().totalZipCleaned == currentZipCount() + 1
+            && incoming().storageUsedBytes >= currentUsedBytes()
+            && incoming().storageZipBytes >= currentZipBytes()
+            && (incoming().storageUsedBytes - currentUsedBytes()) == (incoming().storageZipBytes - currentZipBytes())
+          )
+          // Action 6: Delete item from Untagged library (free storage bytes)
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'storageUsedBytes', 'storageMusicBytes', 'storageBeeldBytes', 'storageZipBytes', 'updatedAt'
+            ])
+            && incoming().storageUsedBytes <= currentUsedBytes()
+            && incoming().storageMusicBytes <= currentMusicBytes()
+            && incoming().storageBeeldBytes <= currentBeeldBytes()
+            && incoming().storageZipBytes <= currentZipBytes()
+          )
+          // Action 7: Save pending payment card metadata
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['paymentCard', 'updatedAt'])
+            && incoming().paymentCard != null
+            && incoming().paymentCard.status == 'pending'
+            && !('verifiedAt' in incoming().paymentCard)
+          )
+          // Action 8: Verify card and grant one-time +5 bonus credits
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'paymentCard', 'cardVerificationBonusGranted', 'credits', 'updatedAt'
+            ])
+            && ('paymentCard' in existing()) && existing().paymentCard != null
+            && incoming().paymentCard != null
+            && incoming().paymentCard.status == 'verified'
+            && (
+              (
+                incoming().credits == existing().credits + 5
+                && incoming().cardVerificationBonusGranted == true
+                && (!('cardVerificationBonusGranted' in existing()) || existing().cardVerificationBonusGranted == false)
+              )
+              || (
+                incoming().credits == existing().credits
+                && ('cardVerificationBonusGranted' in existing())
+                && existing().cardVerificationBonusGranted == true
+              )
+            )
+          )
+          // Action 9: Purchase credit package (requires verified card)
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['credits', 'updatedAt'])
+            && ('paymentCard' in existing()) && existing().paymentCard != null
+            && existing().paymentCard.status == 'verified'
+            && (
+              incoming().credits == existing().credits + 10
+              || incoming().credits == existing().credits + 50
+              || incoming().credits == existing().credits + 200
+            )
+          )
+          // Action 10: Purchase storage expansion (+1 GB or +1 TB, requires verified card)
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['storageQuotaBytes', 'updatedAt'])
+            && ('paymentCard' in existing()) && existing().paymentCard != null
+            && existing().paymentCard.status == 'verified'
+            && (
+              incoming().storageQuotaBytes == currentQuotaBytes() + 1073741824
+              || incoming().storageQuotaBytes == currentQuotaBytes() + 1099511627776
+            )
+          )
+        );
 
       allow delete: if false;
     }
 
-    // Untagged library tracks per user
+    // Untagged library assets per user (Music, Beeld & Zip)
     match /users/{uid}/untagged/{trackId} {
-      allow read: if isOwner(uid);
-      allow create: if isOwner(uid)
-        && request.resource.data.uid == uid
-        && request.resource.data.originalFilename is string
-        && request.resource.data.cleanFilename is string
-        && request.resource.data.format in ['mp3', 'wav'];
-      allow update: if isOwner(uid) && request.resource.data.uid == uid;
-      allow delete: if isOwner(uid);
+      allow get: if isOwnerRead(uid) && isValidId(uid) && isValidId(trackId);
+      allow list: if isOwnerRead(uid) && existing().uid == uid;
+
+      allow create: if isVerifiedOwner(uid)
+        && isValidId(uid)
+        && isValidId(trackId)
+        && isValidUntaggedItem(incoming(), uid, trackId)
+        && existsAfter(/databases/$(database)/documents/profiles/$(uid))
+        && getAfter(/databases/$(database)/documents/profiles/$(uid)).data.storageUsedBytes
+          <= getAfter(/databases/$(database)/documents/profiles/$(uid)).data.storageQuotaBytes;
+
+      allow update: if false;
+      allow delete: if isVerifiedOwner(uid) && isValidId(uid) && isValidId(trackId);
     }
 
-    // Credit transaction log per user (immutable audit log)
+    // Immutable credit & activity transaction log per user
     match /users/{uid}/transactions/{txId} {
-      allow read: if isOwner(uid);
-      allow create: if isOwner(uid)
-        && request.resource.data.uid == uid
-        && request.resource.data.type in ['welcome_bonus', 'untag_track', 'purchase_starter', 'purchase_producer', 'purchase_studio']
-        && request.resource.data.creditsDelta is int
-        && (
-          (request.resource.data.type == 'welcome_bonus' && request.resource.data.creditsDelta == 5)
-          || (request.resource.data.type == 'untag_track' && request.resource.data.creditsDelta == -1)
-          || (request.resource.data.type == 'purchase_starter' && request.resource.data.creditsDelta == 10)
-          || (request.resource.data.type == 'purchase_producer' && request.resource.data.creditsDelta == 50)
-          || (request.resource.data.type == 'purchase_studio' && request.resource.data.creditsDelta == 200)
-        );
+      allow get: if isOwnerRead(uid) && isValidId(uid) && isValidId(txId);
+      allow list: if isOwnerRead(uid) && existing().uid == uid;
+
+      allow create: if isVerifiedOwner(uid)
+        && isValidId(uid)
+        && isValidId(txId)
+        && isValidTransaction(incoming(), uid, txId)
+        && existsAfter(/databases/$(database)/documents/profiles/$(uid))
+        && getAfter(/databases/$(database)/documents/profiles/$(uid)).data.credits == incoming().balanceAfter;
+
       allow update, delete: if false;
     }
 
     // Legacy jobs subcollection (read-only backwards compatibility for owner)
     match /users/{uid}/jobs/{jobId} {
-      allow read, write: if isOwner(uid);
-    }
-
-    // Default deny all
-    match /{document=**} {
-      allow read, write: if false;
+      allow get: if isOwnerRead(uid) && isValidId(uid) && isValidId(jobId);
+      allow list: if isOwnerRead(uid) && existing().uid == uid;
+      allow write: if false;
     }
   }
 }

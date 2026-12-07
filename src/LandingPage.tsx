@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { AnimatePresence, motion, useScroll, useSpring } from 'framer-motion'
 import {
+  ArrowLeft,
   ArrowRight,
   AudioLines,
   Check,
@@ -10,7 +11,6 @@ import {
   FolderArchive,
   Layers,
   Lock,
-  LogIn,
   Radio,
   ShieldCheck,
   UploadCloud,
@@ -18,6 +18,7 @@ import {
   Zap,
 } from 'lucide-react'
 import type { Language } from './translations'
+import type { LandingCategory } from './PortalHomePage'
 import { HamburgerDrawer, HamburgerTrigger } from './components/HamburgerMenu'
 import {
   CollapsePanel,
@@ -35,6 +36,8 @@ interface LandingPageProps {
   theme: 'dark' | 'light'
   onSwitchLanguage: (lang: Language) => void
   onSwitchTheme: (theme: 'dark' | 'light') => void
+  onGoPortal?: () => void
+  onSelectCategory?: (category: LandingCategory) => void
   onOpenApp: () => void
   onLogin?: () => void
   onRegister?: () => void
@@ -47,6 +50,8 @@ export function LandingPage({
   theme,
   onSwitchLanguage,
   onSwitchTheme,
+  onGoPortal,
+  onSelectCategory,
   onOpenApp,
   onLogin,
   onRegister,
@@ -70,12 +75,19 @@ export function LandingPage({
   const goLogin = onLogin ?? onOpenApp
   const goRegister = onRegister ?? onOpenApp
 
+  const scrollToSection = (sectionId: string) => {
+    document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault()
     setDragOver(false)
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      if (onDropFiles) onDropFiles(e.dataTransfer.files)
-      onOpenApp()
+      if (onDropFiles) {
+        onDropFiles(e.dataTransfer.files)
+      } else {
+        onOpenApp()
+      }
     }
   }
 
@@ -127,7 +139,17 @@ export function LandingPage({
       {/* ── Sticky Minimalist Header with Always-On Hamburger Menu ── */}
       <header className="landing-nav">
         <div className="landing-nav-inner">
-          <a href="#hero" className="brand" aria-label="untag home">
+          <a
+            href="#/"
+            className="brand whitespace-nowrap shrink-0"
+            aria-label="untag home"
+            onClick={(e) => {
+              if (onGoPortal) {
+                e.preventDefault()
+                onGoPortal()
+              }
+            }}
+          >
             <img src={logo} className="brand-mark" alt="Jamal Drenthe Logo" />
             <span className="brand-word">
               untag<span className="brand-period">.</span>
@@ -135,30 +157,6 @@ export function LandingPage({
           </a>
 
           <div className="landing-nav-actions">
-            {isAuthenticated ? (
-              <motion.button
-                type="button"
-                whileHover={{ y: -1 }}
-                whileTap={{ scale: 0.96 }}
-                className="landing-cta-btn nav-quick-cta"
-                onClick={onOpenApp}
-              >
-                <span>{isNl ? 'Dashboard' : 'Dashboard'}</span>
-                <ArrowRight size={14} />
-              </motion.button>
-            ) : (
-              <motion.button
-                type="button"
-                whileHover={{ y: -1 }}
-                whileTap={{ scale: 0.96 }}
-                className="landing-cta-btn nav-quick-cta"
-                onClick={goRegister}
-              >
-                <span>{isNl ? 'Start gratis (+5)' : 'Start free (+5)'}</span>
-                <ArrowRight size={14} />
-              </motion.button>
-            )}
-
             <HamburgerTrigger
               isOpen={menuOpen}
               onClick={() => setMenuOpen((v) => !v)}
@@ -180,6 +178,7 @@ export function LandingPage({
         isOpen={menuOpen}
         onClose={() => setMenuOpen(false)}
         context="landing"
+        activeLandingCategory="music"
         language={language}
         theme={theme}
         onSwitchLanguage={onSwitchLanguage}
@@ -188,20 +187,31 @@ export function LandingPage({
         onOpenDashboard={onOpenApp}
         onGoLogin={goLogin}
         onGoRegister={goRegister}
+        onGoLanding={onGoPortal}
+        onSelectLandingCategory={onSelectCategory}
       />
 
       {/* ── Hero Section (Mobile-First -> Tablet -> Desktop) ── */}
       <section id="hero" className="landing-hero">
         <StaggerGroup inView={false} className="hero-stagger-stack">
           <StaggerItem>
-            <div className="landing-badge">
-              <SonicWaveBars bars={4} />
-              <span>
-                {isNl
-                  ? 'Audio Metadata Sanitizer & DSP Studio • 5 Gratis Credits'
-                  : 'Audio Metadata Sanitizer & DSP Studio • 5 Free Credits'}
-              </span>
-            </div>
+            {onGoPortal ? (
+              <button type="button" className="category-back-link" onClick={onGoPortal}>
+                <ArrowLeft size={14} />
+                <span>{isNl ? 'Terug naar keuzemenu' : 'Back to category menu'}</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono">MP3 / WAV</span>
+              </button>
+            ) : (
+              <div className="landing-badge">
+                <SonicWaveBars bars={4} />
+                <span>
+                  {isNl
+                    ? 'Audio Metadata Sanitizer & DSP Studio'
+                    : 'Audio Metadata Sanitizer & DSP Studio'}
+                </span>
+              </div>
+            )}
           </StaggerItem>
 
           <StaggerItem>
@@ -209,7 +219,7 @@ export function LandingPage({
               {isNl ? (
                 <>
                   Bevrijd je muziek van{' '}
-                  <span className="text-highlight">verborgen AI-tags</span>.
+                  <span className="text-highlight">verborgen AI tags</span>.
                 </>
               ) : (
                 <>
@@ -223,7 +233,7 @@ export function LandingPage({
           <StaggerItem>
             <p className="landing-subtitle">
               {isNl
-                ? 'Verwijder Suno- en Udio-watermarks, zuiver verborgen bron-URL’s (WOAS), detecteer automatisch BPM en toonsoort en bewaar al je bit-perfecte masters veilig in je eigen Untagged bibliotheek.'
+                ? 'Verwijder Suno en Udio watermarks, zuiver verborgen bron URL’s (WOAS), detecteer automatisch BPM en toonsoort en bewaar al je bitperfecte masters veilig in je eigen Untagged bibliotheek.'
                 : 'Strip Suno and Udio watermarks, sanitize hidden source URLs (WOAS), detect BPM & musical key automatically, and keep all your bit-perfect masters safe in your personal Untagged library.'}
             </p>
           </StaggerItem>
@@ -244,46 +254,31 @@ export function LandingPage({
                   <ArrowRight size={17} />
                 </motion.button>
               ) : (
-                <>
-                  <motion.button
-                    type="button"
-                    whileHover={{ y: -2, scale: 1.01 }}
-                    whileTap={{ scale: 0.97 }}
-                    transition={snappySpring}
-                    className="landing-primary-btn"
-                    onClick={goRegister}
-                  >
-                    <UserPlus size={17} />
-                    <span>
-                      {isNl ? 'Gratis Registreren (+5 Credits)' : 'Register Free (+5 Credits)'}
-                    </span>
-                    <ArrowRight size={17} />
-                  </motion.button>
-
-                  <motion.button
-                    type="button"
-                    whileHover={{ y: -1 }}
-                    whileTap={{ scale: 0.97 }}
-                    transition={snappySpring}
-                    className="landing-secondary-btn"
-                    onClick={goLogin}
-                  >
-                    <LogIn size={16} />
-                    <span>{isNl ? 'Inloggen' : 'Sign in'}</span>
-                  </motion.button>
-                </>
+                <motion.button
+                  type="button"
+                  whileHover={{ y: -2, scale: 1.01 }}
+                  whileTap={{ scale: 0.97 }}
+                  transition={snappySpring}
+                  className="landing-primary-btn"
+                  onClick={goRegister}
+                >
+                  <UserPlus size={17} />
+                  <span>{isNl ? 'Gratis Registreren' : 'Register Free'}</span>
+                  <ArrowRight size={17} />
+                </motion.button>
               )}
 
-              <motion.a
-                href="#showcase"
+              <motion.button
+                type="button"
                 whileHover={{ y: -1 }}
                 whileTap={{ scale: 0.97 }}
                 transition={snappySpring}
                 className="landing-secondary-btn"
+                onClick={() => scrollToSection('showcase')}
               >
                 <span>{isNl ? 'Voor & Na demo' : 'Before & After'}</span>
                 <ChevronDown size={16} />
-              </motion.a>
+              </motion.button>
             </div>
           </StaggerItem>
 
@@ -291,11 +286,11 @@ export function LandingPage({
             <div className="landing-trust-bar">
               <div className="trust-item">
                 <ShieldCheck size={15} className="text-mint" />
-                <span>{isNl ? '5 Gratis Credits' : '5 Free Credits'}</span>
+                <span>{isNl ? '500 MB Gratis Opslag' : '500 MB Free Vault'}</span>
               </div>
               <div className="trust-item">
                 <Check size={15} className="text-mint" />
-                <span>{isNl ? 'Zero Re-encoding (Bit-perfect)' : 'Zero Re-encoding (Bit-perfect)'}</span>
+                <span>{isNl ? '100% Bitperfect Audio' : '100% Bit-perfect Audio'}</span>
               </div>
               <div className="trust-item">
                 <Cpu size={15} className="text-mint" />
@@ -313,7 +308,7 @@ export function LandingPage({
             <TiltSurface
               maxTilt={3}
               className={`landing-dropzone ${dragOver ? 'is-dragover' : ''}`}
-              onClick={isAuthenticated ? onOpenApp : goLogin}
+              onClick={isAuthenticated ? onOpenApp : goRegister}
             >
               <div
                 className="dropzone-inner"
@@ -360,8 +355,8 @@ export function LandingPage({
                       ? 'Open Studio'
                       : 'Open Studio'
                     : isNl
-                      ? 'Start (+5 Credits)'
-                      : 'Start (+5 Credits)'}
+                      ? 'Start Studio'
+                      : 'Launch Studio'}
                 </motion.button>
               </div>
             </TiltSurface>
@@ -795,104 +790,6 @@ export function LandingPage({
         </StaggerGroup>
       </section>
 
-      {/* ── untag DSP Engine Deep Dive ── */}
-      <section id="engine" className="landing-section">
-        <Reveal className="engine-shell">
-          <div className="engine-grid">
-            <div className="engine-copy">
-              <span className="section-kicker">
-                {isNl ? 'AUDIO INTELLIGENCE' : 'AUDIO INTELLIGENCE'}
-              </span>
-              <h2>untag In-Browser DSP Engine</h2>
-              <p>
-                {isNl
-                  ? 'Onze high-performance audio-engine draait gecompileerd in WebAssembly voor directe tempo-, harmonie- en groovemetingen zonder wachttijden.'
-                  : 'Our high-performance audio engine runs compiled in WebAssembly for instant tempo, harmonic, and groove analysis with zero upload latency.'}
-              </p>
-
-              <div className="engine-points">
-                <div className="engine-point">
-                  <div className="point-icon"><Check size={16} /></div>
-                  <div>
-                    <h4>{isNl ? 'Multi-feature Beat Tracking' : 'Multi-feature Beat Tracking'}</h4>
-                    <p>
-                      {isNl
-                        ? 'Analyseert het actieve middensegment van je track en filtert stille introducties automatisch uit.'
-                        : 'Computes precise tempo across active track segments, automatically skipping ambient intros.'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="engine-point">
-                  <div className="point-icon"><Check size={16} /></div>
-                  <div>
-                    <h4>{isNl ? 'EDMA Harmonische Toonsoort & Camelot' : 'EDMA Harmonic Key & Camelot'}</h4>
-                    <p>
-                      {isNl
-                        ? 'Nauwkeurige chromagrammen mappen automatisch naar standaard notatie én het Camelot-wiel (bijv. 8A / Am).'
-                        : 'High-resolution chromagrams map directly to standard notation and the Camelot wheel (e.g. 8A / Am).'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="engine-point">
-                  <div className="point-icon"><Check size={16} /></div>
-                  <div>
-                    <h4>{isNl ? 'Zero-Copy Web Worker Threads' : 'Zero-Copy Web Worker Threads'}</h4>
-                    <p>
-                      {isNl
-                        ? 'Alle berekeningen draaien op een aparte achtergrond-thread zodat animaties op 60/120fps blijven lopen.'
-                        : 'Calculations run on dedicated background threads so UI motion stays locked at 60/120fps.'}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="engine-graphic">
-              <TiltSurface maxTilt={5} className="wasm-card">
-                <div className="wasm-card-top">
-                  <div className="wasm-card-status">
-                    <span className="wasm-status-dot" />
-                    <span className="wasm-card-title">untag DSP Worker (WASM)</span>
-                  </div>
-                  <SonicWaveBars bars={6} />
-                </div>
-
-                <div className="wasm-metrics">
-                  <div className="metric-box">
-                    <span className="metric-label">DETECTED TEMPO</span>
-                    <span className="metric-value">
-                      124 <small>BPM</small>
-                    </span>
-                    <span className="metric-sub">Confidence: 98%</span>
-                  </div>
-                  <div className="metric-box">
-                    <span className="metric-label">CAMELOT KEY</span>
-                    <span className="metric-value">
-                      8A <small>(Am)</small>
-                    </span>
-                    <span className="metric-sub">Profile: EDMA</span>
-                  </div>
-                  <div className="metric-box">
-                    <span className="metric-label">DANCEABILITY</span>
-                    <span className="metric-value">84%</span>
-                    <span className="metric-sub">Groove Index: High</span>
-                  </div>
-                  <div className="metric-box">
-                    <span className="metric-label">ZERO-COPY</span>
-                    <span className="metric-value">
-                      0.12 <small>sec</small>
-                    </span>
-                    <span className="metric-sub">Float32 Buffer</span>
-                  </div>
-                </div>
-              </TiltSurface>
-            </div>
-          </div>
-        </Reveal>
-      </section>
-
       {/* ── Comparison Table ── */}
       <section id="comparison" className="landing-section">
         <Reveal className="section-head text-center">
@@ -1046,7 +943,7 @@ export function LandingPage({
             <div className="banner-badge">
               <ShieldCheck size={14} />
               <span>
-                {isNl ? '5 Gratis Credits bij aanmelding' : '5 Free Credits on sign-up'}
+                {isNl ? 'Direct klaar voor gebruik' : 'Ready in seconds'}
               </span>
             </div>
             <h2>
@@ -1056,8 +953,8 @@ export function LandingPage({
             </h2>
             <p>
               {isNl
-                ? 'Maak gratis een account aan, ontvang direct 5 credits en beheer je volledige opgeschoonde catalogus op mobiel, tablet en desktop.'
-                : 'Create your free account, receive 5 instant credits, and manage your cleaned catalog seamlessly across mobile, tablet, and desktop.'}
+                ? 'Maak gratis een account aan en beheer je volledige opgeschoonde catalogus op mobiel, tablet en desktop.'
+                : 'Create your free account and manage your cleaned catalog seamlessly across mobile, tablet, and desktop.'}
             </p>
             <div className="banner-actions">
               <motion.button
@@ -1075,8 +972,8 @@ export function LandingPage({
                       ? 'Open Studio Dashboard'
                       : 'Open Studio Dashboard'
                     : isNl
-                      ? 'Gratis Registreren (+5 Credits)'
-                      : 'Register Free (+5 Credits)'}
+                      ? 'Gratis Registreren'
+                      : 'Register Free'}
                 </span>
                 <ArrowRight size={18} />
               </motion.button>
@@ -1089,7 +986,14 @@ export function LandingPage({
       <footer className="landing-footer">
         <div className="footer-top">
           <div className="footer-brand-block">
-            <a href="#hero" className="brand">
+            <a
+              href="#/"
+              className="brand"
+              onClick={(e) => {
+                e.preventDefault()
+                window.scrollTo({ top: 0, behavior: 'smooth' })
+              }}
+            >
               <img src={logo} className="brand-mark" alt="JD" />
               <span className="brand-word">
                 untag<span className="brand-period">.</span>
@@ -1097,17 +1001,28 @@ export function LandingPage({
             </a>
             <p className="footer-tagline">
               {isNl
-                ? 'Bit-perfect audio metadata sanitizer & DSP audio intelligence.'
+                ? 'Bitperfecte audio metadata sanitizer & DSP audio intelligence.'
                 : 'Bit-perfect audio metadata sanitizer & DSP audio intelligence.'}
             </p>
           </div>
 
           <div className="footer-nav-col">
             <h4>{isNl ? 'Navigatie' : 'Navigation'}</h4>
-            <a href="#features">{isNl ? 'Mogelijkheden' : 'Features'}</a>
-            <a href="#showcase">{isNl ? 'Voor & Na Demo' : 'Before & After'}</a>
-            <a href="#engine">DSP Engine</a>
-            <a href="#faq">FAQ</a>
+            {onGoPortal && (
+              <button type="button" className="footer-link-btn" onClick={onGoPortal}>
+                {isNl ? 'Home (Keuzemenu)' : 'Home (Category Menu)'}
+              </button>
+            )}
+            {onSelectCategory && (
+              <>
+                <button type="button" className="footer-link-btn" onClick={() => onSelectCategory('beeld')}>
+                  Beeld (JPG, PNG, PDF, MP4)
+                </button>
+                <button type="button" className="footer-link-btn" onClick={() => onSelectCategory('zip')}>
+                  Zip (ZIP)
+                </button>
+              </>
+            )}
             <button type="button" className="footer-link-btn" onClick={onOpenApp}>
               {isNl ? 'Studio Dashboard' : 'Studio Dashboard'}
             </button>
@@ -1118,13 +1033,6 @@ export function LandingPage({
             <a href="https://www.jamaldrenthe.com" target="_blank" rel="noreferrer">
               jamaldrenthe.com
             </a>
-            <a href="https://github.com/JamalDrenthe/untag" target="_blank" rel="noreferrer">
-              GitHub Repository
-            </a>
-            <span className="footer-badge">
-              <ShieldCheck size={12} />
-              {isNl ? '100% Bit-Perfect & Veilig' : '100% Bit-Perfect & Secure'}
-            </span>
           </div>
         </div>
 

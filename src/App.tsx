@@ -8,7 +8,9 @@ import {
   ChevronDown,
   Coins,
   FileAudio2,
+  FolderArchive,
   Globe2,
+  Image as ImageIcon,
   Library,
   Music2,
   Plus,
@@ -17,12 +19,15 @@ import {
   X,
   Zap,
 } from 'lucide-react'
+import { PortalHomePage, type LandingCategory } from './PortalHomePage'
 import { LandingPage } from './LandingPage'
+import { CategoryLandingPage } from './CategoryLandingPage'
 import { AuthPage } from './AuthPage'
 import { UntaggedLibraryView } from './UntaggedLibraryView'
 import { CreditsShopView } from './CreditsShopView'
 import { ProfileDefaultsView } from './ProfileDefaultsView'
 import { HamburgerDrawer, HamburgerTrigger } from './components/HamburgerMenu'
+import { UniversalStudio, type UniversalSavedAssetPayload } from './components/UniversalStudio'
 import { SonicWaveBars, snappySpring, studioSpring } from './components/MotionPrimitives'
 import { zipSync } from 'fflate'
 import {
@@ -39,15 +44,20 @@ import {
   type TagSet,
 } from './lib/untag'
 import {
+  DEFAULT_STORAGE_QUOTA_BYTES,
   buildCleanFilename,
+  computeStorageStatsFromRecords,
   ensureUserAccount,
   fetchCreditTransactions,
   fetchUntaggedTracks,
   inspectDirtyTagsRemoved,
+  sanitizeProfileForFirestore,
   saveUserProfileDefaults,
   spendCreditAndRecordUntaggedTrack,
   uploadCleanedAudioToAccount,
+  type AccountStorageStats,
   type CreditTransaction,
+  type SavedPaymentCard,
   type UntaggedTrackRecord,
 } from './lib/untag/account'
 import { auth, firebaseConfigured } from './lib/firebase'
@@ -55,7 +65,7 @@ import { onAuthStateChanged, signOut, type User } from 'firebase/auth'
 import { fieldName, groupName, metadataLabel, metadataValue, translate, type Language } from './translations'
 
 type Theme = 'dark' | 'light'
-type AppRoute = 'landing' | 'login' | 'register' | 'dashboard'
+type AppRoute = 'landing' | 'music' | 'beeld' | 'zip' | 'login' | 'register' | 'dashboard'
 type DashboardTab = 'studio' | 'untagged' | 'credits' | 'profile'
 
 interface AudioEntry {
@@ -81,6 +91,15 @@ function parseRouteFromLocation(): { route: AppRoute; tab: DashboardTab } {
   const path = window.location.pathname.toLowerCase().replace(/^\/+|\/+$/g, '')
   const target = hash || path
 
+  if (target === 'music' || target === 'audio') {
+    return { route: 'music', tab: 'studio' }
+  }
+  if (target === 'beeld' || target === 'media' || target === 'image') {
+    return { route: 'beeld', tab: 'studio' }
+  }
+  if (target === 'zip' || target === 'archive') {
+    return { route: 'zip', tab: 'studio' }
+  }
   if (target === 'login' || target === 'signin') {
     return { route: 'login', tab: 'studio' }
   }
@@ -105,7 +124,7 @@ function parseRouteFromLocation(): { route: AppRoute; tab: DashboardTab } {
 function readStoredProfile(): Profile {
   try {
     const stored = localStorage.getItem('untag-profile')
-    return stored ? { ...DEFAULT_PROFILE, ...JSON.parse(stored) } : DEFAULT_PROFILE
+    return stored ? sanitizeProfileForFirestore(JSON.parse(stored), DEFAULT_PROFILE) : DEFAULT_PROFILE
   } catch {
     return DEFAULT_PROFILE
   }
@@ -210,8 +229,13 @@ function userFacingError(error: unknown, language: Language): string {
       ? 'Je hebt onvoldoende credits (0) om deze track te untaggen. Koop nieuwe credits om door te gaan.'
       : 'You have insufficient credits (0) to untag this track. Buy new credits to continue.'
   }
-  if (/RF64/i.test(message)) return language === 'nl' ? 'RF64 WAV-bestanden worden niet ondersteund.' : 'RF64 WAV files are not supported.'
-  if (/Only MP3 and WAV/i.test(message)) return language === 'nl' ? 'Alleen MP3- en WAV-bestanden worden ondersteund.' : 'Only MP3 and WAV files are supported.'
+  if (/STORAGE_QUOTA_EXCEEDED/i.test(message)) {
+    return language === 'nl'
+      ? 'Je accountopslag zit vol. Verwijder eerst een eerder opgeschoond bestand in jouw Untagged bibliotheek.'
+      : 'Your account storage quota is full. Delete a previously saved item in your Untagged library first.'
+  }
+  if (/RF64/i.test(message)) return language === 'nl' ? 'RF64 WAV bestanden worden niet ondersteund.' : 'RF64 WAV files are not supported.'
+  if (/Only MP3 and WAV/i.test(message)) return language === 'nl' ? 'Alleen MP3 en WAV bestanden worden ondersteund.' : 'Only MP3 and WAV files are supported.'
   if (/100 MB/i.test(message)) return language === 'nl' ? 'Bestanden mogen maximaal 100 MB zijn.' : 'Files must be 100 MB or smaller.'
   return message || (language === 'nl' ? 'Verwerken is niet gelukt.' : 'Processing failed.')
 }
@@ -225,8 +249,20 @@ function App() {
   const [profile, setProfile] = useState<Profile>(readStoredProfile)
   const [credits, setCredits] = useState<number>(5)
   const [totalUntagged, setTotalUntagged] = useState<number>(0)
+  const [paymentCard, setPaymentCard] = useState<SavedPaymentCard | null>(null)
+  const [cardVerificationBonusGranted, setCardVerificationBonusGranted] = useState<boolean>(false)
   const [untaggedTracks, setUntaggedTracks] = useState<UntaggedTrackRecord[]>([])
   const [transactions, setTransactions] = useState<CreditTransaction[]>([])
+  const [storageStats, setStorageStats] = useState<AccountStorageStats>({
+    totalMusicCleaned: 0,
+    totalBeeldCleaned: 0,
+    totalZipCleaned: 0,
+    storageUsedBytes: 0,
+    storageMusicBytes: 0,
+    storageBeeldBytes: 0,
+    storageZipBytes: 0,
+    storageQuotaBytes: DEFAULT_STORAGE_QUOTA_BYTES,
+  })
   const [entries, setEntries] = useState<AudioEntry[]>([])
   const [dragging, setDragging] = useState(false)
   const [notice, setNotice] = useState('')
@@ -236,6 +272,7 @@ function App() {
   const [zipBusy, setZipBusy] = useState(false)
   const [toast, setToast] = useState('')
   const [menuOpen, setMenuOpen] = useState(false)
+  const [studioCategory, setStudioCategory] = useState<'music' | 'beeld' | 'zip'>('music')
   const inputRef = useRef<HTMLInputElement>(null)
   const t = (key: Parameters<typeof translate>[1]) => translate(language, key)
   const isNl = language === 'nl'
@@ -251,6 +288,8 @@ function App() {
     if (typeof window !== 'undefined') {
       if (nextRoute === 'landing') {
         window.location.hash = ''
+      } else if (nextRoute === 'music' || nextRoute === 'beeld' || nextRoute === 'zip') {
+        window.location.hash = nextRoute
       } else if (nextRoute === 'login') {
         window.location.hash = 'login'
       } else if (nextRoute === 'register') {
@@ -318,19 +357,69 @@ function App() {
       return
     }
     return onAuthStateChanged(auth, (nextUser) => {
-      setUser(nextUser)
+      if (nextUser) {
+        setUser(nextUser)
+        setAuthReady(true)
+        return
+      }
+      try {
+        const params = new URLSearchParams(window.location.search)
+        const raw = localStorage.getItem('untag_local_user')
+        if (raw || params.get('autostart') === '1') {
+          const parsed = raw
+            ? (JSON.parse(raw) as { uid: string; email?: string; displayName?: string })
+            : { uid: 'local-studio-user', email: 'studio@local.dev', displayName: 'Producer' }
+          setUser({
+            uid: parsed.uid || 'local-studio-user',
+            email: parsed.email || 'studio@local.dev',
+            displayName: parsed.displayName || 'Producer',
+            getIdToken: async () => '',
+          } as unknown as User)
+          setAuthReady(true)
+          return
+        }
+      } catch {
+        // Ignore invalid local user cache
+      }
+      setUser(null)
       setAuthReady(true)
     })
   }, [])
 
-  // Load account profile, 5 free welcome credits, untagged library, and transactions when logged in
+  // Load account profile, credit balance, storage stats, payment card status, untagged library, and transactions when logged in
   useEffect(() => {
-    if (!user) return
+    if (!user) {
+      setUntaggedTracks([])
+      setTransactions([])
+      setStorageStats({
+        totalMusicCleaned: 0,
+        totalBeeldCleaned: 0,
+        totalZipCleaned: 0,
+        storageUsedBytes: 0,
+        storageMusicBytes: 0,
+        storageBeeldBytes: 0,
+        storageZipBytes: 0,
+        storageQuotaBytes: DEFAULT_STORAGE_QUOTA_BYTES,
+      })
+      return
+    }
     void ensureUserAccount(user, readStoredProfile())
       .then((accountData) => {
         setProfile(accountData.profile)
         setCredits(accountData.credits)
         setTotalUntagged(accountData.totalUntagged)
+        setPaymentCard(accountData.paymentCard ?? null)
+        setCardVerificationBonusGranted(Boolean(accountData.cardVerificationBonusGranted))
+        setStorageStats({
+          totalMusicCleaned: accountData.totalMusicCleaned,
+          totalBeeldCleaned: accountData.totalBeeldCleaned,
+          totalZipCleaned: accountData.totalZipCleaned,
+          storageUsedBytes: accountData.storageUsedBytes,
+          storageMusicBytes: accountData.storageMusicBytes,
+          storageBeeldBytes: accountData.storageBeeldBytes,
+          storageZipBytes: accountData.storageZipBytes,
+          storageQuotaBytes: accountData.storageQuotaBytes,
+        })
         localStorage.setItem('untag-profile', JSON.stringify(accountData.profile))
       })
       .catch(() => undefined)
@@ -567,6 +656,7 @@ function App() {
         const trackRecord: UntaggedTrackRecord = {
           id: trackId,
           uid: user.uid,
+          category: 'music',
           title: entry.tags.title || cleanFilename.replace(/\.(mp3|wav)$/i, ''),
           artist: entry.tags.artist || profile.artist || 'Jamal Drenthe',
           album: entry.tags.album || '',
@@ -592,11 +682,15 @@ function App() {
           createdAt: new Date().toISOString(),
         }
 
-        const { newCredits, transaction } = await spendCreditAndRecordUntaggedTrack(user, trackRecord)
+        const { newCredits, transaction, storage } = await spendCreditAndRecordUntaggedTrack(
+          user,
+          trackRecord,
+        )
         setCredits(newCredits)
         setTotalUntagged((prev) => prev + 1)
         setUntaggedTracks((prev) => [trackRecord, ...prev])
         setTransactions((prev) => [transaction, ...prev])
+        setStorageStats(storage)
       }
 
       setEntry(entry.id, {
@@ -724,17 +818,6 @@ function App() {
   const logo = theme === 'dark' ? '/jdlogo-dark-transparent.png' : '/jdlogo-mark-light.png'
   const readyCount = entries.filter(({ cleaned }) => cleaned).length
 
-  const activeSectionLabel =
-    activeTab === 'studio'
-      ? 'STUDIO'
-      : activeTab === 'untagged'
-        ? `UNTAGGED (${untaggedTracks.length})`
-        : activeTab === 'credits'
-          ? 'CREDITS'
-          : isNl
-            ? 'PROFIEL'
-            : 'PROFILE'
-
   const toastNode = (
     <AnimatePresence>
       {toast && (
@@ -754,8 +837,62 @@ function App() {
     </AnimatePresence>
   )
 
-  // 1. Public Landing Page (`/`)
+  const handleSelectCategory = useCallback(
+    (category: LandingCategory) => {
+      navigate(category)
+    },
+    [navigate],
+  )
+
+  const handleUniversalAssetSaved = useCallback((payload: UniversalSavedAssetPayload) => {
+    setUntaggedTracks((prev) => [payload.record, ...prev.filter((item) => item.id !== payload.record.id)])
+    setTransactions((prev) => [payload.transaction, ...prev.filter((t) => t.id !== payload.transaction.id)])
+    setTotalUntagged((prev) => prev + 1)
+    setStorageStats(payload.storage)
+  }, [])
+
+  const handleTracksChanged = useCallback(
+    (deletedId?: string, nextStorage?: AccountStorageStats) => {
+      if (deletedId) {
+        setUntaggedTracks((prev) => {
+          const remaining = prev.filter((item) => item.id !== deletedId)
+          if (nextStorage) {
+            setStorageStats(nextStorage)
+          } else {
+            setStorageStats((curr) => computeStorageStatsFromRecords(remaining, curr.storageQuotaBytes))
+          }
+          return remaining
+        })
+      }
+      if (user) {
+        void refreshAccountLibrary(user.uid)
+      }
+    },
+    [refreshAccountLibrary, user],
+  )
+
+  // 1a. Portal Front Page (`/`) with logo + untag + selection menu (Music / Beeld / Zip)
   if (route === 'landing') {
+    return (
+      <div className="app-shell">
+        <PortalHomePage
+          language={language}
+          theme={theme}
+          onSwitchLanguage={(nextLang) => setLanguage(nextLang)}
+          onSwitchTheme={(nextTheme) => setTheme(nextTheme)}
+          onSelectCategory={handleSelectCategory}
+          onOpenApp={() => navigate(user ? 'dashboard' : 'login', 'studio')}
+          onLogin={() => navigate('login')}
+          onRegister={() => navigate('register')}
+          isAuthenticated={Boolean(user)}
+        />
+        {toastNode}
+      </div>
+    )
+  }
+
+  // 1b. Music Landing Page (`#music`)
+  if (route === 'music') {
     return (
       <div className="app-shell">
         <LandingPage
@@ -763,11 +900,48 @@ function App() {
           theme={theme}
           onSwitchLanguage={(nextLang) => setLanguage(nextLang)}
           onSwitchTheme={(nextTheme) => setTheme(nextTheme)}
+          onGoPortal={() => navigate('landing')}
+          onSelectCategory={handleSelectCategory}
           onOpenApp={() => navigate(user ? 'dashboard' : 'login', 'studio')}
           onLogin={() => navigate('login')}
           onRegister={() => navigate('register')}
           isAuthenticated={Boolean(user)}
           onDropFiles={handleLandingDrop}
+        />
+        {toastNode}
+      </div>
+    )
+  }
+
+  // 1c. Beeld (`#beeld`) & Zip (`#zip`) Landing Pages
+  if (route === 'beeld' || route === 'zip') {
+    return (
+      <div className="app-shell">
+        <CategoryLandingPage
+          category={route}
+          language={language}
+          theme={theme}
+          onSwitchLanguage={(nextLang) => setLanguage(nextLang)}
+          onSwitchTheme={(nextTheme) => setTheme(nextTheme)}
+          onGoPortal={() => navigate('landing')}
+          onSelectCategory={handleSelectCategory}
+          onOpenApp={() => {
+            setStudioCategory(route)
+            navigate(user ? 'dashboard' : 'login', 'studio')
+          }}
+          onLogin={() => {
+            setStudioCategory(route)
+            navigate('login')
+          }}
+          onRegister={() => {
+            setStudioCategory(route)
+            navigate('register')
+          }}
+          isAuthenticated={Boolean(user)}
+          user={user}
+          storageStats={storageStats}
+          onAssetSaved={handleUniversalAssetSaved}
+          onOpenLibrary={() => navigate(user ? 'dashboard' : 'login', 'untagged')}
         />
         {toastNode}
       </div>
@@ -786,6 +960,7 @@ function App() {
           onSwitchTheme={(nextTheme) => setTheme(nextTheme)}
           onSwitchMode={(nextMode) => navigate(nextMode)}
           onBackToLanding={() => navigate('landing')}
+          onSelectCategory={handleSelectCategory}
           onSuccess={() => navigate('dashboard', 'studio')}
           onLocalAuth={handleLocalAuth}
         />
@@ -800,52 +975,23 @@ function App() {
       {/* Sticky Minimalist Header with Always-On Hamburger Menu */}
       <header className="landing-nav dashboard-sticky-nav">
         <div className="landing-nav-inner">
-          <div className="dashboard-topbar-left">
-            <a
-              className="brand"
-              href="/"
-              onClick={(e) => {
-                e.preventDefault()
-                navigate('dashboard', 'studio')
-              }}
-              aria-label="untag dashboard"
-            >
-              <img src={logo} className="brand-mark" alt="JD" />
-              <span className="brand-word">
-                untag<span className="brand-period">.</span>
-              </span>
-            </a>
+          <a
+            className="brand whitespace-nowrap shrink-0"
+            href="/"
+            onClick={(e) => {
+              e.preventDefault()
+              navigate('dashboard', 'studio')
+            }}
+            aria-label="untag dashboard"
+          >
+            <img src={logo} className="brand-mark" alt="JD" />
+            <span className="brand-word">
+              untag<span className="brand-period">.</span>
+            </span>
+          </a>
 
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.96 }}
-              className="active-tab-pill-btn"
-              onClick={() => setMenuOpen(true)}
-              title={isNl ? 'Open navigatiemenu' : 'Open navigation menu'}
-            >
-              <span className="active-tab-dot" />
-              <span>{activeSectionLabel}</span>
-              <ChevronDown size={13} />
-            </motion.button>
-          </div>
-
-          {/* Top-right Live Credit Balance + Always-On Hamburger Menu */}
+          {/* Always-On Hamburger Menu Only */}
           <div className="landing-nav-actions">
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.95 }}
-              className={`credits-topbar-pill ${credits === 0 ? 'is-empty' : ''}`}
-              onClick={() => navigate('dashboard', 'credits')}
-              title={
-                isNl ? 'Klik om credits te bekijken of bij te kopen' : 'Click to view or buy credits'
-              }
-            >
-              <Coins size={15} />
-              <strong>{credits}</strong>
-              <span className="credits-word-inline">credits</span>
-              <span className="credits-plus-badge">+</span>
-            </motion.button>
-
             <HamburgerTrigger
               isOpen={menuOpen}
               onClick={() => setMenuOpen((v) => !v)}
@@ -870,6 +1016,7 @@ function App() {
         untaggedCount={untaggedTracks.length}
         activeDashboardTab={activeTab}
         onNavigateDashboardTab={(tab) => navigate('dashboard', tab)}
+        onSelectLandingCategory={handleSelectCategory}
         onGoLanding={() => navigate('landing')}
         onSignOut={() => void handleSignOut()}
       />
@@ -883,26 +1030,115 @@ function App() {
             animate={{ opacity: 1, y: 0 }}
             transition={studioSpring}
           >
+            {/* Studio Category Switcher (Music / Beeld / Zip) — 3 equal columns on mobile & desktop */}
+            <div className="dashboard-studio-switcher" role="tablist" aria-label={isNl ? 'Studio type' : 'Studio mode'}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={studioCategory === 'music'}
+                className={`dashboard-studio-switch-btn ${studioCategory === 'music' ? 'is-active' : ''}`}
+                onClick={() => setStudioCategory('music')}
+              >
+                <Music2 size={16} className="shrink-0" />
+                <span className="switch-btn-copy">
+                  <strong>Music</strong>
+                  <small>MP3 / WAV</small>
+                </span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={studioCategory === 'beeld'}
+                className={`dashboard-studio-switch-btn ${studioCategory === 'beeld' ? 'is-active' : ''}`}
+                onClick={() => setStudioCategory('beeld')}
+              >
+                <ImageIcon size={16} className="shrink-0" />
+                <span className="switch-btn-copy">
+                  <strong>Beeld</strong>
+                  <small>JPG · PNG · PDF · MP4</small>
+                </span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={studioCategory === 'zip'}
+                className={`dashboard-studio-switch-btn ${studioCategory === 'zip' ? 'is-active' : ''}`}
+                onClick={() => setStudioCategory('zip')}
+              >
+                <FolderArchive size={16} className="shrink-0" />
+                <span className="switch-btn-copy">
+                  <strong>Zip</strong>
+                  <small>ZIP Archief</small>
+                </span>
+              </button>
+            </div>
+
             <section className="hero studio-hero-compact">
               <div className="hero-copy">
                 <div className="eyebrow">
                   <span className="eyebrow-mark">
-                    <SonicWaveBars bars={3} />
+                    {studioCategory === 'music' ? (
+                      <SonicWaveBars bars={3} />
+                    ) : studioCategory === 'beeld' ? (
+                      <ImageIcon size={14} />
+                    ) : (
+                      <FolderArchive size={14} />
+                    )}
                   </span>
-                  <span>{t('kicker')} • 1 TRACK = 1 CREDIT</span>
+                  <span>
+                    {studioCategory === 'music'
+                      ? `${t('kicker')} • 1 TRACK = 1 CREDIT`
+                      : studioCategory === 'beeld'
+                        ? isNl
+                          ? 'BEELD STUDIO • JPG · PNG · PDF · MP4'
+                          : 'VISUAL STUDIO • JPG · PNG · PDF · MP4'
+                        : isNl
+                          ? 'ZIP STUDIO • ARCHIEF & DEEP CLEAN'
+                          : 'ZIP STUDIO • ARCHIVE & DEEP CLEAN'}
+                  </span>
                 </div>
-                <h1>{t('headline')}</h1>
-                <p>{t('intro')}</p>
+                <h1>
+                  {studioCategory === 'music'
+                    ? t('headline')
+                    : studioCategory === 'beeld'
+                      ? isNl
+                        ? 'Verwijder en bewerk metadata in foto, PDF en video.'
+                        : 'Strip and edit metadata in photos, PDF, and video.'
+                      : isNl
+                        ? 'Zuiver ZIP archieven en ingesloten bestanden.'
+                        : 'Sanitize ZIP archives and nested files.'}
+                </h1>
+                <p>
+                  {studioCategory === 'music'
+                    ? t('intro')
+                    : studioCategory === 'beeld'
+                      ? isNl
+                        ? 'Inspecteer verborgen EXIF, GPS, XMP, PDF auteursvelden en MP4 containers. Vul optioneel schone gegevens in en download zonder hercompressie.'
+                        : 'Inspect hidden EXIF, GPS, XMP, PDF author fields, and MP4 containers. Optionally write clean fields and download with zero recompression.'
+                      : isNl
+                        ? 'Wis macOS systeemrommel (__MACOSX, .DS_Store), archiefcommentaar en tijdstempels of schoon ingesloten bestanden direct mee op.'
+                        : 'Remove macOS system junk (__MACOSX, .DS_Store), archive comments, and timestamps, or recursively clean nested files in one pass.'}
+                </p>
                 <div className="hero-proof">
                   <span>
                     <Check size={15} />
-                    {isNl ? '100% Bit-perfect (Geen hercodering)' : '100% Bit-perfect (No re-encoding)'}
+                    {studioCategory === 'music'
+                      ? isNl
+                        ? '100% Bitperfect (Geen hercodering)'
+                        : '100% Bit-perfect (No re-encoding)'
+                      : studioCategory === 'beeld'
+                        ? isNl
+                          ? 'Originele pixels, pagina’s en videostreams blijven intact'
+                          : 'Original pixels, pages, and video streams stay untouched'
+                        : isNl
+                          ? 'Archive Mode en recursieve Deep Clean in je browser'
+                          : 'Archive Mode and recursive Deep Clean in your browser'}
                   </span>
                   <span>
                     <Check size={15} />
                     {isNl
-                      ? 'Automatisch bewaard in jouw Untagged bibliotheek'
-                      : 'Automatically saved to your Untagged library'}
+                      ? 'Automatisch bewaard in jouw 500 MB Untagged bibliotheek'
+                      : 'Automatically saved to your 500 MB Untagged library'}
                   </span>
                 </div>
               </div>
@@ -911,11 +1147,30 @@ function App() {
                 <div className="orbit-ring orbit-two" />
                 <div className="orbit-ring orbit-three" />
                 <div className="orbit-core">
-                  <AudioLines size={30} />
+                  {studioCategory === 'music' ? (
+                    <AudioLines size={30} />
+                  ) : studioCategory === 'beeld' ? (
+                    <ImageIcon size={30} />
+                  ) : (
+                    <FolderArchive size={30} />
+                  )}
                 </div>
               </div>
             </section>
 
+            {studioCategory !== 'music' ? (
+              <UniversalStudio
+                key={studioCategory}
+                category={studioCategory}
+                language={language}
+                user={user}
+                storageStats={storageStats}
+                onAssetSaved={handleUniversalAssetSaved}
+                onOpenLibrary={() => navigate('dashboard', 'untagged')}
+                onNotice={(msg) => showToast(msg)}
+              />
+            ) : (
+              <>
             {/* Insufficient Credits Alert Banner */}
             <AnimatePresence>
               {(insufficientCreditsPrompt || credits === 0) && (
@@ -1505,6 +1760,8 @@ function App() {
                 )}
               </section>
             )}
+              </>
+            )}
           </motion.div>
         )}
 
@@ -1513,9 +1770,11 @@ function App() {
           <UntaggedLibraryView
             user={user}
             tracks={untaggedTracks}
+            storageStats={storageStats}
             language={language}
-            onTracksChanged={() => void refreshAccountLibrary(user.uid)}
+            onTracksChanged={handleTracksChanged}
             onGoToStudio={() => navigate('dashboard', 'studio')}
+            onUpgradeStorage={() => navigate('dashboard', 'credits')}
             onToast={showToast}
           />
         )}
@@ -1526,12 +1785,28 @@ function App() {
             user={user}
             credits={credits}
             totalUntagged={totalUntagged}
+            storageStats={storageStats}
+            paymentCard={paymentCard}
+            cardVerificationBonusGranted={cardVerificationBonusGranted}
             transactions={transactions}
             language={language}
+            onCardVerified={(card, newBalance, tx) => {
+              setPaymentCard(card)
+              setCardVerificationBonusGranted(true)
+              setCredits(newBalance)
+              if (tx) {
+                setTransactions((prev) => [tx, ...prev])
+              }
+              setInsufficientCreditsPrompt(false)
+            }}
             onPurchaseSuccess={(newBalance, tx) => {
               setCredits(newBalance)
               setTransactions((prev) => [tx, ...prev])
               setInsufficientCreditsPrompt(false)
+            }}
+            onStorageUpgraded={(newQuotaBytes, tx) => {
+              setStorageStats((prev) => ({ ...prev, storageQuotaBytes: newQuotaBytes }))
+              setTransactions((prev) => [tx, ...prev])
             }}
             onToast={showToast}
           />
@@ -1561,8 +1836,8 @@ function App() {
         <p>
           <span className="privacy-dot" />
           {isNl
-            ? '100% bit-perfecte audioverwerking in de browser + veilige opslag in jouw persoonlijke Untagged bibliotheek.'
-            : '100% bit-perfect in-browser audio processing + secure storage in your personal Untagged library.'}
+            ? '100% bitperfecte verwerking van audio, beeld en zip in je browser, gekoppeld aan jouw 500 MB Untagged bibliotheek.'
+            : '100% bit-perfect in-browser processing for audio, visuals, and zip, linked to your 500 MB Untagged library.'}
         </p>
         <a
           className="footer-link"

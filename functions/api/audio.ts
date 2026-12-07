@@ -15,7 +15,37 @@ interface VerifiedUser {
 const MAX_BYTES = 100 * 1024 * 1024
 const NO_STORE = { 'Cache-Control': 'no-store' }
 
+const ALLOWED_MIME_TYPES = new Set([
+  'audio/mpeg',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/wave',
+  'image/jpeg',
+  'image/png',
+  'application/pdf',
+  'video/mp4',
+  'application/zip',
+  'application/x-zip-compressed',
+  'application/octet-stream',
+])
+
 let cachedJwks: { keys: Array<JsonWebKey & { kid?: string }>; expiresAt: number } | null = null
+
+function inferContentType(filename: string, headerType?: string | null): string {
+  const normalizedHeader = (headerType || '').split(';')[0].trim().toLowerCase()
+  if (normalizedHeader && ALLOWED_MIME_TYPES.has(normalizedHeader) && normalizedHeader !== 'application/octet-stream') {
+    return normalizedHeader
+  }
+  const lower = filename.toLowerCase()
+  if (lower.endsWith('.wav')) return 'audio/wav'
+  if (lower.endsWith('.mp3')) return 'audio/mpeg'
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg'
+  if (lower.endsWith('.png')) return 'image/png'
+  if (lower.endsWith('.pdf')) return 'application/pdf'
+  if (lower.endsWith('.mp4')) return 'video/mp4'
+  if (lower.endsWith('.zip')) return 'application/zip'
+  return 'application/octet-stream'
+}
 
 function base64UrlToBytes(input: string): Uint8Array {
   const base64 = input.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(input.length / 4) * 4, '=')
@@ -35,7 +65,7 @@ async function getGoogleJwks(): Promise<Array<JsonWebKey & { kid?: string }>> {
   return data.keys
 }
 
-async function verifyFirebaseIdToken(request: Request, projectId = 'untag-dev'): Promise<VerifiedUser> {
+async function verifyFirebaseIdToken(request: Request, projectId = 'gen-lang-client-0103197866'): Promise<VerifiedUser> {
   const authHeader = request.headers.get('authorization') || ''
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
   if (!token) throw new Response(JSON.stringify({ error: 'Missing Authorization Bearer token.' }), { status: 401, headers: NO_STORE })
@@ -106,26 +136,34 @@ export const onRequestPut = async ({ request, env }: { request: Request; env: En
     if (!env.UNTAG_AUDIO) {
       return Response.json({ error: 'R2 bucket binding UNTAG_AUDIO is not configured.' }, { status: 503, headers: NO_STORE })
     }
-    const projectId = env.VITE_FIREBASE_PROJECT_ID || 'untag-dev'
+    const projectId = env.VITE_FIREBASE_PROJECT_ID || 'gen-lang-client-0103197866'
     const user = await verifyFirebaseIdToken(request, projectId)
     const url = new URL(request.url)
     const trackId = sanitizeSegment(url.searchParams.get('trackId') || '')
-    const filename = sanitizeSegment(url.searchParams.get('filename') || 'clean.mp3')
+    const filename = sanitizeSegment(url.searchParams.get('filename') || 'clean.bin')
     if (!trackId) {
       return Response.json({ error: 'Missing trackId parameter.' }, { status: 400, headers: NO_STORE })
     }
 
+    const rawHeaderType = request.headers.get('content-type')
+    if (rawHeaderType) {
+      const baseType = rawHeaderType.split(';')[0].trim().toLowerCase()
+      if (!ALLOWED_MIME_TYPES.has(baseType) && !baseType.startsWith('audio/')) {
+        return Response.json({ error: 'Unsupported file content type.' }, { status: 415, headers: NO_STORE })
+      }
+    }
+
     const contentLength = Number(request.headers.get('content-length') || 0)
     if (contentLength > MAX_BYTES) {
-      return Response.json({ error: 'Audio file exceeds 100 MB limit.' }, { status: 413, headers: NO_STORE })
+      return Response.json({ error: 'File exceeds 100 MB limit.' }, { status: 413, headers: NO_STORE })
     }
 
     const bytes = new Uint8Array(await request.arrayBuffer())
     if (bytes.byteLength > MAX_BYTES) {
-      return Response.json({ error: 'Audio file exceeds 100 MB limit.' }, { status: 413, headers: NO_STORE })
+      return Response.json({ error: 'File exceeds 100 MB limit.' }, { status: 413, headers: NO_STORE })
     }
 
-    const contentType = request.headers.get('content-type') || (filename.toLowerCase().endsWith('.wav') ? 'audio/wav' : 'audio/mpeg')
+    const contentType = inferContentType(filename, rawHeaderType)
     const key = `users/${user.uid}/untagged/${trackId}/${filename}`
 
     await env.UNTAG_AUDIO.put(key, bytes, {
@@ -153,11 +191,11 @@ export const onRequestGet = async ({ request, env }: { request: Request; env: En
     if (!env.UNTAG_AUDIO) {
       return Response.json({ error: 'R2 bucket binding UNTAG_AUDIO is not configured.' }, { status: 503, headers: NO_STORE })
     }
-    const projectId = env.VITE_FIREBASE_PROJECT_ID || 'untag-dev'
+    const projectId = env.VITE_FIREBASE_PROJECT_ID || 'gen-lang-client-0103197866'
     const user = await verifyFirebaseIdToken(request, projectId)
     const url = new URL(request.url)
     const trackId = sanitizeSegment(url.searchParams.get('trackId') || '')
-    const filename = sanitizeSegment(url.searchParams.get('filename') || 'clean.mp3')
+    const filename = sanitizeSegment(url.searchParams.get('filename') || 'clean.bin')
     if (!trackId) {
       return Response.json({ error: 'Missing trackId parameter.' }, { status: 400, headers: NO_STORE })
     }
@@ -165,10 +203,10 @@ export const onRequestGet = async ({ request, env }: { request: Request; env: En
     const key = `users/${user.uid}/untagged/${trackId}/${filename}`
     const object = await env.UNTAG_AUDIO.get(key)
     if (!object) {
-      return Response.json({ error: 'Audio file not found in R2.' }, { status: 404, headers: NO_STORE })
+      return Response.json({ error: 'File not found in R2.' }, { status: 404, headers: NO_STORE })
     }
 
-    const contentType = object.httpMetadata?.contentType || (filename.toLowerCase().endsWith('.wav') ? 'audio/wav' : 'audio/mpeg')
+    const contentType = inferContentType(filename, object.httpMetadata?.contentType)
     return new Response(object.body, {
       headers: {
         ...NO_STORE,
@@ -187,11 +225,11 @@ export const onRequestDelete = async ({ request, env }: { request: Request; env:
     if (!env.UNTAG_AUDIO) {
       return Response.json({ error: 'R2 bucket binding UNTAG_AUDIO is not configured.' }, { status: 503, headers: NO_STORE })
     }
-    const projectId = env.VITE_FIREBASE_PROJECT_ID || 'untag-dev'
+    const projectId = env.VITE_FIREBASE_PROJECT_ID || 'gen-lang-client-0103197866'
     const user = await verifyFirebaseIdToken(request, projectId)
     const url = new URL(request.url)
     const trackId = sanitizeSegment(url.searchParams.get('trackId') || '')
-    const filename = sanitizeSegment(url.searchParams.get('filename') || 'clean.mp3')
+    const filename = sanitizeSegment(url.searchParams.get('filename') || 'clean.bin')
     if (!trackId) {
       return Response.json({ error: 'Missing trackId parameter.' }, { status: 400, headers: NO_STORE })
     }

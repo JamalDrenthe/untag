@@ -1,7 +1,6 @@
 import React, { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
-  ArrowLeft,
   ArrowRight,
   AudioLines,
   Check,
@@ -23,6 +22,7 @@ import {
 } from 'firebase/auth'
 import { auth, firebaseConfigured, googleProvider } from './lib/firebase'
 import type { Language } from './translations'
+import type { LandingCategory } from './PortalHomePage'
 import { HamburgerDrawer, HamburgerTrigger } from './components/HamburgerMenu'
 import {
   CollapsePanel,
@@ -40,6 +40,7 @@ interface AuthPageProps {
   onSwitchTheme: (theme: 'dark' | 'light') => void
   onSwitchMode: (mode: 'login' | 'register') => void
   onBackToLanding: () => void
+  onSelectCategory?: (category: LandingCategory) => void
   onSuccess: () => void
   onLocalAuth?: (email: string, displayName?: string) => void
 }
@@ -70,8 +71,18 @@ function formatFirebaseAuthError(error: unknown, isNl: boolean): string {
   }
   if (code.includes('popup-closed-by-user')) {
     return isNl
-      ? 'Google-inlogvenster is gesloten voordat het inloggen was voltooid.'
+      ? 'Het Google inlogvenster is gesloten voordat het inloggen was voltooid.'
       : 'Google sign-in popup was closed before completion.'
+  }
+  if (code.includes('operation-not-allowed')) {
+    return isNl
+      ? 'Deze inlogmethode staat nog uit in Firebase Authentication. Gebruik inloggen met Google hierboven.'
+      : 'This sign-in provider is disabled in Firebase Authentication. Use Continue with Google above.'
+  }
+  if (code.includes('too-many-requests')) {
+    return isNl
+      ? 'Te veel pogingen achter elkaar. Wacht even en probeer het daarna opnieuw.'
+      : 'Too many attempts in a row. Please wait a moment and try again.'
   }
   return isNl
     ? 'Authenticatie is niet gelukt. Controleer je verbinding en probeer het opnieuw.'
@@ -86,6 +97,7 @@ export function AuthPage({
   onSwitchTheme,
   onSwitchMode,
   onBackToLanding,
+  onSelectCategory,
   onSuccess,
   onLocalAuth,
 }: AuthPageProps) {
@@ -200,32 +212,20 @@ export function AuthPage({
       {/* Sticky Minimalist Header with Always-On Hamburger Menu */}
       <header className="landing-nav">
         <div className="landing-nav-inner">
-          <div className="auth-header-left">
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.95 }}
-              className="soft-button auth-back-pill"
-              onClick={onBackToLanding}
-            >
-              <ArrowLeft size={15} />
-              <span className="hide-xs">{isNl ? 'Website' : 'Website'}</span>
-            </motion.button>
-
-            <a
-              href="/"
-              onClick={(e) => {
-                e.preventDefault()
-                onBackToLanding()
-              }}
-              className="brand"
-              aria-label="untag home"
-            >
-              <img src={logo} className="brand-mark" alt="Jamal Drenthe Logo" />
-              <span className="brand-word">
-                untag<span className="brand-period">.</span>
-              </span>
-            </a>
-          </div>
+          <a
+            href="/"
+            onClick={(e) => {
+              e.preventDefault()
+              onBackToLanding()
+            }}
+            className="brand whitespace-nowrap shrink-0"
+            aria-label="untag home"
+          >
+            <img src={logo} className="brand-mark" alt="Jamal Drenthe Logo" />
+            <span className="brand-word">
+              untag<span className="brand-period">.</span>
+            </span>
+          </a>
 
           <div className="landing-nav-actions">
             <HamburgerTrigger
@@ -247,6 +247,7 @@ export function AuthPage({
         onSwitchLanguage={onSwitchLanguage}
         onSwitchTheme={onSwitchTheme}
         onGoLanding={onBackToLanding}
+        onSelectLandingCategory={onSelectCategory}
         onGoLogin={() => onSwitchMode('login')}
         onGoRegister={() => onSwitchMode('register')}
       />
@@ -307,7 +308,7 @@ export function AuthPage({
                 )}
                 <span className="auth-mode-tab-inner">
                   <UserPlus size={14} />
-                  <span>{isNl ? 'Registreren (+5)' : 'Register (+5)'}</span>
+                  <span>{isNl ? 'Registreren' : 'Register'}</span>
                 </span>
               </button>
             </div>
@@ -342,8 +343,8 @@ export function AuthPage({
                 <p>
                   {isRegister
                     ? isNl
-                      ? 'Ontvang direct 5 gratis credits om je eerste tracks op te schonen.'
-                      : 'Receive 5 free credits immediately to clean your first tracks.'
+                      ? 'Maak een account aan om je eerste tracks op te schonen en op te slaan.'
+                      : 'Create an account to clean and archive your first tracks.'
                     : isNl
                       ? 'Toegang tot de Studio, jouw Untagged bibliotheek en credits.'
                       : 'Access the Studio, your Untagged library, and credits.'}
@@ -486,8 +487,8 @@ export function AuthPage({
                 <span>
                   {isRegister
                     ? isNl
-                      ? 'Account maken & 5 credits claimen'
-                      : 'Create account & claim 5 credits'
+                      ? 'Account aanmaken'
+                      : 'Create account'
                     : isNl
                       ? 'Inloggen op Dashboard'
                       : 'Sign in to Dashboard'}
@@ -508,7 +509,7 @@ export function AuthPage({
                 <p>
                   {isNl ? 'Nog geen account?' : 'Don’t have an account yet?'}{' '}
                   <button type="button" onClick={() => onSwitchMode('register')}>
-                    {isNl ? 'Registreer gratis (+5 credits)' : 'Register for free (+5 credits)'}
+                    {isNl ? 'Registreer gratis' : 'Register for free'}
                   </button>
                 </p>
               )}
@@ -518,17 +519,6 @@ export function AuthPage({
 
         {/* Pitch & Benefits Column */}
         <StaggerGroup inView={false} className="auth-page-pitch">
-          <StaggerItem>
-            <div className="landing-badge" style={{ marginBottom: '18px' }}>
-              <Coins size={14} className="text-mint" />
-              <span>
-                {isNl
-                  ? 'Nieuwe accounts starten direct met 5 gratis credits'
-                  : 'New accounts start immediately with 5 free credits'}
-              </span>
-            </div>
-          </StaggerItem>
-
           <StaggerItem>
             <h1 className="auth-pitch-title">
               {isRegister
@@ -544,8 +534,8 @@ export function AuthPage({
           <StaggerItem>
             <p className="auth-pitch-subtitle">
               {isNl
-                ? 'Verwijder verborgen Suno/Udio AI-tags en WOAS bron-URL’s bit-perfect zonder hercodering. Al jouw opgeschoonde MP3/WAV masters en metadata blijven veilig bewaard in jouw eigen Untagged bibliotheek.'
-                : 'Strip hidden Suno/Udio AI tags and WOAS source URLs bit-perfectly with zero re-encoding. All your cleaned MP3/WAV masters and metadata are safely stored in your personal Untagged library.'}
+                ? 'Verwijder verborgen AI en tracking metadata uit Music, Beeld en Zip zonder hercodering. Al jouw opgeschoonde bestanden, auditrapporten en metadata blijven veilig bewaard in jouw eigen Untagged bibliotheek.'
+                : 'Strip hidden AI and tracking metadata from Music, Beeld, and Zip with zero re-encoding. All your cleaned files, audit reports, and metadata stay safely stored in your personal Untagged library.'}
             </p>
           </StaggerItem>
 
@@ -558,13 +548,13 @@ export function AuthPage({
                 <div>
                   <h3>
                     {isNl
-                      ? '5 Gratis Starter Credits bij Registratie'
-                      : '5 Free Starter Credits on Registration'}
+                      ? 'Direct aan de slag in de Studio'
+                      : 'Start Cleaning Immediately'}
                   </h3>
                   <p>
                     {isNl
-                      ? '1 track untaggen = 1 credit. Test direct 5 volledige MP3 of WAV tracks gratis uit.'
-                      : '1 track untag = 1 credit. Untag 5 full MP3 or WAV tracks immediately for free.'}
+                      ? 'Schoon MP3 en WAV masters, afbeeldingen, PDF, MP4 en ZIP archieven op zonder kwaliteitsverlies.'
+                      : 'Clean MP3 and WAV masters, images, PDFs, MP4 videos, and ZIP archives with zero quality loss.'}
                   </p>
                 </div>
               </div>
@@ -578,13 +568,13 @@ export function AuthPage({
                 <div>
                   <h3>
                     {isNl
-                      ? 'Persoonlijke "Untagged" Cloud Bibliotheek'
-                      : 'Personal "Untagged" Cloud Library'}
+                      ? '500 MB Cloud Opslag (uitbreidbaar met +1 GB of +1 TB)'
+                      : '500 MB Cloud Storage (expandable by +1 GB or +1 TB)'}
                   </h3>
                   <p>
                     {isNl
-                      ? 'Beluister, inspecteer en download al je opgeschoonde tracks en ID3v2.4/RIFF tags op elk gewenst moment.'
-                      : 'Preview, inspect, and download all your cleaned tracks and ID3v2.4/RIFF tags anytime.'}
+                      ? 'Bekijk, inspecteer en download al je bewerkte Music, Beeld en Zip bestanden inclusief voor en na rapporten.'
+                      : 'Preview, inspect, and download all your edited Music, Beeld, and Zip assets including before and after reports.'}
                   </p>
                 </div>
               </div>

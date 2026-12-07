@@ -1,0 +1,122 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User account defaults, credit balance, payment verification, and storage quota accounting for Music, Beeld, and Zip.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "maxLength": 140 },
+        "credits": { "type": "integer", "description": "Available Music untagging credits (starts at 5)." },
+        "totalUntagged": { "type": "integer", "description": "Total cleaned files across Music, Beeld, and Zip." },
+        "totalMusicCleaned": { "type": "integer" },
+        "totalBeeldCleaned": { "type": "integer" },
+        "totalZipCleaned": { "type": "integer" },
+        "storageUsedBytes": { "type": "integer", "description": "Total active vault bytes across all categories." },
+        "storageMusicBytes": { "type": "integer" },
+        "storageBeeldBytes": { "type": "integer" },
+        "storageZipBytes": { "type": "integer" },
+        "storageQuotaBytes": { "type": "integer", "description": "Account storage capacity in bytes (default 524288000 = 500 MB, expandable by +1 GB or +1 TB)." },
+        "cardVerificationBonusGranted": { "type": "boolean" },
+        "paymentCard": { "type": "object", "description": "Masked payment card summary without raw number or CVC." },
+        "artist": { "type": "string", "maxLength": 300 },
+        "album_artist": { "type": "string", "maxLength": 300 },
+        "composer": { "type": "string", "maxLength": 300 },
+        "lyricist": { "type": "string", "maxLength": 300 },
+        "publisher": { "type": "string", "maxLength": 300 },
+        "copyright": { "type": "string", "maxLength": 300 },
+        "producer_rights": { "type": "string", "maxLength": 300 },
+        "encoded_by": { "type": "string", "maxLength": 300 },
+        "comment": { "type": "string", "maxLength": 500 },
+        "website": { "type": "string", "maxLength": 300 },
+        "audio_source_url": { "type": "string", "maxLength": 300 },
+        "genre": { "type": "string", "maxLength": 120 },
+        "language": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["credits", "totalUntagged", "storageUsedBytes", "storageQuotaBytes", "createdAt", "updatedAt"]
+    },
+    "UntaggedItem": {
+      "title": "UntaggedItem",
+      "description": "Cleaned Music, Beeld, or Zip asset record with verification summary and vault location.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "uid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "category": { "type": "string", "enum": ["music", "beeld", "zip"] },
+        "format": { "type": "string", "enum": ["mp3", "wav", "jpg", "jpeg", "png", "pdf", "mp4", "zip"] },
+        "title": { "type": "string", "maxLength": 260 },
+        "originalFilename": { "type": "string", "maxLength": 260 },
+        "cleanFilename": { "type": "string", "maxLength": 260 },
+        "mimeType": { "type": "string", "maxLength": 120 },
+        "sizeBytes": { "type": "integer" },
+        "originalSizeBytes": { "type": "integer" },
+        "presetUsed": { "type": "string", "maxLength": 64 },
+        "originalSha256": { "type": "string", "maxLength": 128 },
+        "outputSha256": { "type": "string", "maxLength": 128 },
+        "removedDirtyTagsCount": { "type": "integer" },
+        "writtenTagsCount": { "type": "integer" },
+        "modifiedCount": { "type": "integer" },
+        "addedCount": { "type": "integer" },
+        "remainingCount": { "type": "integer" },
+        "contentIntegrityOk": { "type": "boolean" },
+        "contentIntegrityDetails": { "type": "string", "maxLength": 500 },
+        "storageProvider": { "type": "string", "enum": ["r2", "firebase", "local"] },
+        "storageKey": { "type": "string", "maxLength": 400 },
+        "downloadUrl": { "type": "string", "maxLength": 1200 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "uid", "category", "format", "originalFilename", "cleanFilename", "sizeBytes", "storageProvider", "createdAt"]
+    },
+    "CreditTransaction": {
+      "title": "CreditTransaction",
+      "description": "Immutable account audit log for credit changes, storage upgrades, and Beeld/Zip cleanups.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "uid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "type": {
+          "type": "string",
+          "enum": [
+            "welcome_bonus",
+            "card_verification_bonus",
+            "untag_track",
+            "untag_beeld",
+            "untag_zip",
+            "purchase_starter",
+            "purchase_producer",
+            "purchase_studio",
+            "purchase_storage_1gb",
+            "purchase_storage_1tb"
+          ]
+        },
+        "creditsDelta": { "type": "integer" },
+        "balanceAfter": { "type": "integer" },
+        "descriptionNl": { "type": "string", "maxLength": 320 },
+        "descriptionEn": { "type": "string", "maxLength": 320 },
+        "category": { "type": "string", "enum": ["music", "beeld", "zip"] },
+        "sizeBytes": { "type": "integer" },
+        "storageDeltaBytes": { "type": "integer" },
+        "trackId": { "type": "string", "maxLength": 128 },
+        "trackTitle": { "type": "string", "maxLength": 260 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "uid", "type", "creditsDelta", "balanceAfter", "descriptionNl", "descriptionEn", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/profiles/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user account defaults, credit balance, and storage space usage."
+    },
+    "/users/{uid}/untagged/{trackId}": {
+      "schema": { "$ref": "#/entities/UntaggedItem" },
+      "description": "Cleaned Music, Beeld, and Zip file records stored in the user's Untagged library."
+    },
+    "/users/{uid}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/CreditTransaction" },
+      "description": "Immutable audit log of credit and cleanup activity per user."
+    }
+  }
+}
