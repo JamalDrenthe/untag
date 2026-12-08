@@ -1833,12 +1833,6 @@ function App() {
           <img src={logo} alt="JD" />
           <span>{t('footerBrand')}</span>
         </a>
-        <p>
-          <span className="privacy-dot" />
-          {isNl
-            ? '100% bitperfecte verwerking van audio, beeld en zip in je browser, gekoppeld aan jouw 500 MB Untagged bibliotheek.'
-            : '100% bit-perfect in-browser processing for audio, visuals, and zip, linked to your 500 MB Untagged library.'}
-        </p>
         <a
           className="footer-link"
           href="https://www.jamaldrenthe.com"
