@@ -28,15 +28,15 @@ class RootErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundary
             display: 'grid',
             placeItems: 'center',
             padding: '24px',
-            background: '#08090c',
-            color: '#f5f6f8',
+            background: '#070b14',
+            color: '#f3f6fc',
             fontFamily: 'Manrope, sans-serif',
             textAlign: 'center',
           }}
         >
           <div style={{ maxWidth: 420 }}>
             <h1 style={{ fontSize: 20, marginBottom: 8 }}>Er ging iets mis bij het laden.</h1>
-            <p style={{ color: '#9ca1ae', fontSize: 14, marginBottom: 20 }}>
+            <p style={{ color: '#9aa7be', fontSize: 14, marginBottom: 20 }}>
               {this.state.message}
             </p>
             <button
@@ -46,8 +46,8 @@ class RootErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundary
                 padding: '10px 20px',
                 borderRadius: 999,
                 border: 'none',
-                background: '#5be0ad',
-                color: '#062218',
+                background: '#2563eb',
+                color: '#ffffff',
                 fontWeight: 700,
                 cursor: 'pointer',
               }}
