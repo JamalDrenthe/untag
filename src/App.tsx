@@ -607,7 +607,10 @@ function App() {
           type: entry.inspection.format === 'wav' ? 'audio/wav' : 'audio/mpeg',
         })
         local = true
-      } catch {
+      } catch (error) {
+        // A deliberate inspection-only refusal is not an infrastructure failure.
+        // Keep the protected file in the browser rather than sending it to the edge.
+        if (error instanceof Error && error.message.startsWith('PROTECTED_PROVENANCE:')) throw error
         let response: Response
         if (entry.tags.cover?.data) {
           const form = new FormData()
