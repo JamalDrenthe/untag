@@ -426,6 +426,9 @@ export async function processZip(
   currentDepth = 0,
 ): Promise<{ bytes: Uint8Array; nestedReports: NestedVerificationReport[] }> {
   const raw = parseCentralDirectory(bytes)
+  if (raw.entries.some((entry) => entry.encrypted)) {
+    throw new Error('ENCRYPTED_ZIP: Inspection only. Rewriting would risk losing password-protected entries.')
+  }
   const preset: PresetId = op.preset || 'archive_clean'
   const mergedOpts: ZipCleanOptions = {
     ...DEFAULT_ZIP_CLEAN_OPTIONS,
@@ -516,16 +519,6 @@ export async function processZip(
       continue
     }
 
-    if (entry.encrypted) {
-      nestedReports.push({
-        path: safeName,
-        format: 'other',
-        status: 'skipped',
-        reason: 'Encrypted ZIP entry skipped to preserve password protection',
-      })
-      continue
-    }
-
     // ZIP Bomb / Compression Ratio Check
     cumulativeUncompressed += entry.uncompressedSize
     if (cumulativeUncompressed > mergedOpts.maxUncompressedBytes) {
@@ -571,9 +564,10 @@ export async function processZip(
           nestedRemovedCount = cleanedNested.removedCount
           nestedRemainingCount = cleanedNested.remainingCount
         }
-      } catch {
-        // Non-supported file type inside ZIP (e.g. .txt, .json, .wav, .bin) -> keep untouched
-        entryStatus = 'preserved'
+      } catch (error) {
+        // Never replace a nested file when processing was refused or failed.
+        entryStatus = entryFormat === 'other' ? 'preserved' : 'skipped'
+        if (entryStatus === 'skipped') reason = error instanceof Error ? error.message : 'Nested processing failed'
       }
     }
 

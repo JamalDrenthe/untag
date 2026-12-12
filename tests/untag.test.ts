@@ -156,7 +156,7 @@ describe('synthetic metadata edge cases', () => {
     expect(result.items.find(({ id }) => id === 'TIT2')?.value).toBe('Aÿà')
   })
 
-  it('inspects and cleans/replaces WOAS (official audio source webpage)', () => {
+  it('inspects but refuses to rewrite audio with known origin disclosure', () => {
     const sunoSourceUrl = 'https://suno.com/song/c810d794-0e31-419b-a3d8-a68132e49755'
     const woasFrame = frame('WOAS', ascii(sunoSourceUrl))
     const sourceTag = id3Tag(3, 0, concat(woasFrame, frame('TIT2', new Uint8Array([0, ...ascii('Track Title')]))))
@@ -172,11 +172,7 @@ describe('synthetic metadata edge cases', () => {
     }
     const audioPayload = new Uint8Array([0xff, 0xfb, 0x90, 0x64, 1, 2, 3, 4])
     const mp3Source = concat(sourceTag, audioPayload)
-    const cleaned = clean(mp3Source, 'mp3', customTags)
-    const reInspected = inspect(cleaned, 'clean.mp3')
-    const cleanedWoas = reInspected.items.find(({ id }) => id === 'WOAS')
-    expect(cleanedWoas?.value).toBe('https://www.jamaldrenthe.com/tracks/custom')
-    expect(cleanedWoas?.value).not.toContain('suno')
+    expect(() => clean(mp3Source, 'mp3', customTags)).toThrow('PROTECTED_PROVENANCE')
   })
 
   it.each([0, 1, 2, 3])('decodes ID3v2.4 COMM text encoding %i', (encoding) => {

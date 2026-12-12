@@ -704,6 +704,12 @@ function cleanWav(bytes: Uint8Array, tags: TagSet): Uint8Array {
 }
 
 export function clean(bytes: Uint8Array, format: AudioFormat, tags: TagSet): Uint8Array {
+  const source = inspect(bytes, 'audio.' + format)
+  if (source.suno || source.items.some(({ id, value }) =>
+    /c2pa|content credentials|digitalSourceType|trainedAlgorithmicMedia|generativeAI|made with (?:suno|udio)|(?:suno\.com|udio\.com)\//i.test(id + ' ' + value),
+  )) {
+    throw new Error('PROTECTED_PROVENANCE: Detected origin metadata. This audio can be inspected but not rewritten here.')
+  }
   if (format === 'wav') return cleanWav(bytes, tags)
   if (format !== 'mp3') throw new Error('Only MP3 and WAV files are supported.')
   const id3 = writeId3v24(tags)

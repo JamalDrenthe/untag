@@ -22,6 +22,24 @@ import type {
 } from './types'
 import { inspectZip, processZip } from './zip'
 
+const provenanceText = /c2pa|content credentials|digitalSourceType|trainedAlgorithmicMedia|generativeAI|made with (?:suno|udio)|(?:suno\.com|udio\.com)\//i
+
+function hasProvenanceText(value: string) {
+  return provenanceText.test(value)
+}
+
+function hasEmbeddedProvenance(bytes: Uint8Array) {
+  // Conservative, bounded scan: recognize common manifest identifiers even
+  // where the metadata parser does not expose them as editable fields.
+  const decoder = new TextDecoder('latin1')
+  const chunkSize = 1024 * 1024
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    const sample = decoder.decode(bytes.subarray(offset, offset + chunkSize + 64))
+    if (hasProvenanceText(sample) || /jumbjumd|caBX/.test(sample)) return true
+  }
+  return false
+}
+
 export async function inspectUniversalFile(
   bytes: Uint8Array,
   filename = '',
@@ -146,19 +164,19 @@ function buildVerificationReport(
       before.summary.height === after.summary.height
     contentIntegrityOk = sameDims
     contentIntegrityDetails = sameDims
-      ? `Lossless pixel stream intact (${after.summary.width ?? '?'} x ${after.summary.height ?? '?'} px)`
+      ? `Image dimensions match (${after.summary.width ?? '?'} x ${after.summary.height ?? '?'} px)`
       : `Dimension mismatch (${before.summary.width}x${before.summary.height} vs ${after.summary.width}x${after.summary.height})`
   } else if (before.format === 'pdf') {
     const samePages = before.summary.pageCount === after.summary.pageCount
     contentIntegrityOk = samePages
     contentIntegrityDetails = samePages
-      ? `Non-incremental PDF valid (${after.summary.pageCount} page(s), old revisions purged)`
+      ? `Rebuilt PDF reopened (${after.summary.pageCount} page(s))`
       : `Page count mismatch (${before.summary.pageCount} vs ${after.summary.pageCount})`
   } else if (before.format === 'mp4') {
     const sameTracks = before.summary.trackCount === after.summary.trackCount
     contentIntegrityOk = sameTracks
     contentIntegrityDetails = sameTracks
-      ? `ISO-BMFF media tracks intact (${after.summary.trackCount} track(s), ${after.summary.durationSec ?? 0}s, stco offsets updated)`
+      ? `ISO-BMFF track count matches (${after.summary.trackCount} track(s), ${after.summary.durationSec ?? 0}s)`
       : `Track count mismatch (${before.summary.trackCount} vs ${after.summary.trackCount})`
   } else if (before.format === 'zip') {
     const validZip = (after.summary.junkEntryCount ?? 0) === 0 || presetUsed === 'timestamp_normalize'
@@ -202,6 +220,13 @@ async function processRecursive(
 ): Promise<ProcessResult> {
   const before = await inspectUniversalFile(bytes, filename)
   const preset: PresetId = op.preset || 'full_clean'
+  if (before.format !== 'zip' && (
+    before.summary.hasAiMetadata ||
+    before.fields.some(({ key, value }) => hasProvenanceText(key) || hasProvenanceText(value)) ||
+    hasEmbeddedProvenance(bytes)
+  )) {
+    throw new Error('PROTECTED_PROVENANCE: Detected origin or generation metadata. Inspection is available, but this file cannot be rewritten here.')
+  }
   let outBytes: Uint8Array
   let nestedReports: NestedVerificationReport[] | undefined
 

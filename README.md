@@ -1,99 +1,14 @@
-# untag — Lossless Binary Audio Metadata Inspector, AI Watermark Sanitizer & Tag Rebuilder
+# Untag
 
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![React](https://img.shields.io/badge/React-18.3-61DAFB?logo=react&logoColor=black)](https://react.dev/)
-[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare_Pages-untag.jamaldrenthe.com-F38020?logo=cloudflare&logoColor=white)](https://untag.jamaldrenthe.com)
-[![Web Workers](https://img.shields.io/badge/Web_Workers-Zero_Copy_ArrayBuffer-FF6F00)](https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API)
-[![Vitest](https://img.shields.io/badge/Tested_with-Vitest-6E9F18?logo=vitest&logoColor=white)](https://vitest.dev/)
+Untag inspects and edits metadata in user-owned audio and media. Use it only on files you are authorized to edit.
 
-**untag** (`untag.jamaldrenthe.com`) is a lossless binary audio metadata inspector and tag rebuilder for **MP3** and **WAV** masters. Written in pure TypeScript without external FFmpeg or native binary dependencies, it parses and strips `ID3v2.2/2.3/2.4`, `ID3v1`, `APEv2`, `Lyrics3`, and `RIFF/WAV` chunks (`LIST-INFO`, `id3 `, `bext`, `iXML`, plus unknown proprietary chunks and AI-generation markers such as Suno UUIDs), then reconstructs clean `ID3v2.4` and `RIFF LIST-INFO` headers while leaving the underlying audio bitstream **100% bit-identical**.
+| Studio | Formats | Scope |
+| --- | --- | --- |
+| Audio | MP3, WAV | Inspect tags, edit ordinary descriptive metadata, estimate BPM and musical key, export without audio re-encoding. |
+| Beeld | JPG/JPEG, PNG, PDF, MP4 | Inspect and edit supported metadata. PDFs with access controls, digital signatures, or unsupported document features and complex MP4s are inspection-only. |
+| ZIP | ZIP | Inspect and update supported archive metadata. ZIP archives with password-protected entries are inspection-only, so members are not lost. Nested files that cannot be rewritten are kept unchanged. |
 
----
-
-## Technical Architecture & Design
-
-1. **Zero-Dependency Binary Parser & Serializer (`src/lib/untag/index.ts` — 750+ LOC)**:
-   - **MP3 Container Surgery**: Parses synchsafe integers, extended headers, unsynchronisation flags, UTF-8 / UTF-16LE / UTF-16BE / Windows-1252 text encodings, attached cover art (`APIC`/`PIC`), `ID3v1` trailers, `APEv2` footers, and `Lyrics3` blocks. Isolates the exact byte range of the MPEG audio frames (evaluating Xing/Info/VBRI VBR headers for accurate bitrate and duration calculation) and prepends a freshly serialized `ID3v2.4` header.
-   - **RIFF/WAV Chunk Surgery**: Walks the 32-bit little-endian RIFF chunk tree (`fmt `, `data`, `LIST`, `id3 `, `bext`, `iXML`), strips non-audio metadata and proprietary broadcast/AI chunks while preserving word-aligned (`2-byte` padded) PCM/IEEE-float `fmt ` and `data` chunks, and writes clean `LIST-INFO` + embedded `ID3v2.4` chunks.
-2. **AI Provenance & Suno Fingerprint Detection**:
-   - Automatically scans comments, `TXXX` frames, software tags, and raw container bytes for embedded AI generator signatures (e.g., Suno UUID patterns and creation timestamps) and surfaces them in the forensic inspection view before stripping.
-3. **Dual-Execution Architecture (Edge API + Transferable Web Worker Fallback)**:
-   - **Cloudflare Pages Functions (`/api/inspect`, `/api/clean`)**: Processes up to 100 MB audio files synchronously in edge memory, returning clean binaries + base64url-encoded inspection diagnostics in custom response headers (`X-Untag-Inspection`).
-   - **Zero-Copy Browser Web Worker (`audio.worker.ts`)**: Uses `postMessage(request, [request.bytes])` with transferable `ArrayBuffer` ownership for instant, main-thread-free local processing when offline or working with private studio masters.
-4. **Multi-File Batch Processing & Instant ZIP Mastering**:
-   - Drag-and-drop batch queue with per-track metadata overrides, reusable studio preset profiles (persisted locally and synced via **Firebase Auth + Cloud Firestore**), cover-art embedding, and one-click batch ZIP archiving powered by `fflate`.
-   - Full **5-language internationalization (EN, NL, DE, FR, ES)** in `src/translations.ts`.
-5. **Client-Side Audio Signal Analysis (In-Browser WebAssembly DSP)**:
-   - Dedicated `analyzer.worker.ts` powered by **WebAssembly DSP Audio Engine**.
-   - Automatically detects tempo (**BPM** via high-precision rhythm extraction), harmonic pitch (**Musical Key** with harmonic profile), and full **Camelot Wheel** notation (e.g. `8A` / `Am`, `11B` / `A`).
-   - Runs 100% locally in the browser with transferable memory — zero server overhead, zero privacy risk.
-
-
----
-
-## Architecture & Binary Processing Pipeline
-
-```mermaid
-flowchart LR
-    subgraph Input["Raw Audio File (MP3 / WAV up to 100 MB)"]
-        Raw["Uploaded ArrayBuffer"]
-    end
-
-    subgraph Parser["Binary Forensic Inspector (src/lib/untag)"]
-        Detect["Magic Byte Detection (ID3 / RIFF / MPEG Sync)"]
-        Containers["Extract ID3v2.x, ID3v1, APEv2, Lyrics3, RIFF INFO/bext/iXML"]
-        AIHint["Scan for Suno UUIDs & Proprietary Chunks"]
-        Payload["Isolate Pure Audio Bitstream (fmt + data / MPEG Frames)"]
-    end
-
-    subgraph Rebuilder["Lossless Tag Rebuilder"]
-        Profile["Merge Studio Profile + Track TagSet (35+ Standard Fields)"]
-        Serialize["Build Clean ID3v2.4 & RIFF LIST-INFO Byte Buffers"]
-        Splice["Byte-Aligned Splice with Untouched Audio Payload"]
-    end
-
-    subgraph Output["Deliverables"]
-        CleanFile["Bit-Identical Clean MP3 / WAV"]
-        ZipBatch["Batch ZIP Archive (fflate)"]
-        CloudHist["Firestore Tag-Only Job History (Zero Audio Stored)"]
-    end
-
-    Raw --> Detect --> Containers & AIHint & Payload
-    Payload --> Splice
-    Profile --> Serialize --> Splice
-    Splice --> CleanFile & ZipBatch & CloudHist
-```
-
----
-
-## Supported Metadata Containers & Tag Standards
-
-### Inspected & Stripped Containers
-- **MP3**: `ID3v2.2`, `ID3v2.3`, `ID3v2.4` (including `PRIV`, `GEOB`, `UFID`, `POPM`, `PCNT`, `TXXX`, `WXXX`, `APIC`), `ID3v1` / `ID3v1.1`, `APEv2`, `Lyrics3v2`.
-- **WAV (RIFF)**: `RIFF LIST-INFO` (`INAM`, `IART`, `IPRD`, `ICRD`, `IGNR`, `ICOP`, `ICMT`, `ISFT`, `IENG`, `ITRK`), `RIFF id3 `, Broadcast Wave `bext`, `iXML`, and unknown non-audio chunks.
-
-### 35+ Rebuilt Standard Fields (`TagSet`)
-- **Titles & Performers**: Grouping (`TIT1`), Title (`TIT2`), Subtitle (`TIT3`), Artist (`TPE1`), Album Artist (`TPE2`), Conductor (`TPE3`), Remixer (`TPE4`).
-- **Authors & Album**: Composer (`TCOM`), Lyricist (`TEXT`), Original Artist (`TOPE`), Album (`TALB`), Track (`TRCK`), Disc (`TPOS`), Compilation (`TCMP`).
-- **Dates & Musical Properties**: Recording Date (`TDRC`), Original Date (`TDOR`), Release Date (`TDRL`), Genre (`TCON`), BPM (`TBPM`), Initial Key (`TKEY`), Mood (`TMOO`).
-- **Sorting, Rights & Artwork**: Title/Artist/Album/Composer Sort (`TSOT`, `TSOP`, `TSOA`, `TSOC`), Language (`TLAN`), Media Type (`TMED`), ISRC (`TSRC`), Publisher (`TPUB`), Copyright (`TCOP`), Producer Rights (`TPRO`), Encoded By (`TENC`), Comment (`COMM`), Unsynced Lyrics (`USLT`), Official Website (`WOAR`), and Cover Art (`APIC`).
-
----
-
-## Tech Stack
-
-| Layer | Technology |
-| :--- | :--- |
-| **Core Binary Engine** | Pure TypeScript (`DataView`, `Uint8Array`, `TextDecoder`, `TextEncoder`) — zero audio libraries |
-| **Audio Analysis (WASM)** | WebAssembly Audio Intelligence DSP Engine (`RhythmExtractor`, `KeyExtractor` EDMA, Camelot Wheel mapping) |
-| **Frontend UI** | React 18.3, Vite 6, Tailwind CSS 3.4, Lucide Icons, `fflate` (fast ZIP compression), PWA Web Manifest |
-| **Concurrency** | Native ES Module Web Workers with transferable `ArrayBuffer`s |
-| **Edge Runtime** | Cloudflare Pages Functions (`functions/api/inspect.ts`, `functions/api/clean.ts`), Wrangler |
-| **Cloud & Auth** | Firebase Authentication (Google OAuth + Email/Password) & Cloud Firestore (Studio Profiles & Tag History) |
-| **Testing** | Vitest (`tests/untag.test.ts`, `tests/analyzer.test.ts`, `tests/account.test.ts`) |
-
-
----
+Detected provenance and generation metadata can be inspected but cannot be removed through these editors. Detection is not comprehensive or a certification; retain original files and comply with disclosure, attribution and rights requirements. Output verification reports show observable checks (such as dimensions or track count), not certification that all content and metadata are identical.
 
 ## Local Development & Verification
 

@@ -101,12 +101,10 @@ export function LandingPage({
         : 'Yes, completely. untag never decompresses or re-encodes your audio frames. For MP3 files, the raw MPEG frames are isolated and combined with a clean ID3v2.4 header. For WAV files, only the RIFF chunks are replaced while the data chunk remains byte-for-byte identical.',
     },
     {
-      q: isNl
-        ? 'Waarom is het verwijderen van AI-watermarks (Suno/Udio) belangrijk?'
-        : 'Why is removing AI watermarks and source tags so important?',
+      q: isNl ? 'Wat gebeurt er met herkomstgegevens?' : 'What happens to provenance information?',
       a: isNl
-        ? 'AI-muziekgeneratoren voegen verborgen tags toe in ID3-frames zoals COMM ("Made with Suno"), WOAS (URL naar de online generatie) en PRIV bytes. Muziekdistributeurs, streamingdiensten en DJ-pools scannen deze tags automatisch. Met untag verwijder je deze sporen en vervang je ze door je eigen artiesten- en auteursrechten.'
-        : 'Generative AI tools embed proprietary metadata in frames like COMM ("Made with Suno"), WOAS (the internal generation link), and PRIV blocks. Distributors, streaming platforms, and DJ pools can automatically flag these files. untag purges these markers and stamps your own artist identity.',
+        ? 'Bewerk alleen bestanden waarvoor je toestemming hebt. Als Untag herkomstgegevens herkent, kun je het bestand bekijken maar niet herschrijven. Gebruik dit niet als bewijs dat een bestand geen herkomstgegevens bevat.'
+        : 'Only edit files you have permission to change. If Untag detects provenance information, it allows inspection but refuses to rewrite the file. This is not a guarantee that undetected provenance is absent.',
     },
     {
       q: isNl
@@ -233,8 +231,8 @@ export function LandingPage({
           <StaggerItem>
             <p className="landing-subtitle">
               {isNl
-                ? 'Verwijder Suno en Udio watermarks, zuiver verborgen bron URL’s (WOAS), detecteer automatisch BPM en toonsoort en bewaar al je bitperfecte masters veilig in je eigen Untagged bibliotheek.'
-                : 'Strip Suno and Udio watermarks, sanitize hidden source URLs (WOAS), detect BPM & musical key automatically, and keep all your bit-perfect masters safe in your personal Untagged library.'}
+                ? 'Inspecteer audiometadata, detecteer BPM en toonsoort en bewerk je eigen tags zonder je audio opnieuw te coderen.'
+                : 'Inspect audio metadata, detect BPM and key, and edit your own tags without re-encoding the audio.'}
             </p>
           </StaggerItem>
 
@@ -400,7 +398,7 @@ export function LandingPage({
                 <span className="showcase-tab-content">
                   <span className="tab-indicator is-dirty" />
                   <span>
-                    {isNl ? '1. Originele AI-track (Suno / Udio)' : '1. Original AI Track (Suno / Udio)'}
+                    {isNl ? '1. Originele track' : '1. Original track'}
                   </span>
                 </span>
               </button>
@@ -454,8 +452,8 @@ export function LandingPage({
                         <div className="tag-id"><code>COMM</code></div>
                         <div className="tag-label">Comment</div>
                         <div className="tag-value">
-                          <span>Made with Suno 2026-10-03 id=c810d794-0e31-419b-a3d8</span>
-                          <span className="tag-badge badge-danger">AI Watermark</span>
+                          <span>Oude notitie bij de mix</span>
+                          <span className="tag-badge badge-danger">Opmerking</span>
                         </div>
                       </div>
 
@@ -463,7 +461,7 @@ export function LandingPage({
                         <div className="tag-id"><code>WOAS</code></div>
                         <div className="tag-label">Official audio source</div>
                         <div className="tag-value">
-                          <span>https://suno.com/song/c810d794-0e31-419b-a3d8</span>
+                          <span>https://example.com/previous-mix</span>
                           <span className="tag-badge badge-warning">
                             {isNl ? 'Verborgen bron-URL' : 'Hidden source URL'}
                           </span>
@@ -505,7 +503,7 @@ export function LandingPage({
                     <div className="pane-footer">
                       <p className="footer-warning">
                         {isNl
-                          ? 'Distributeurs (DistroKid, TuneCore) en DJ-software kunnen deze AI-watermarks en interne generatie-IDs uitlezen.'
+                          ? 'Je kunt de metadata van het origineel bekijken voordat je iets wijzigt.'
                           : 'Distributors (DistroKid, TuneCore) and DJ pools can detect these unstripped generation tags and internal IDs.'}
                       </p>
                       <motion.button
@@ -593,8 +591,8 @@ export function LandingPage({
                       <p className="footer-success">
                         ✓{' '}
                         {isNl
-                          ? 'Alle Suno-tags, PRIV signatures en tracking metadata zijn verwijderd. De audiodata is exact bit-voor-bit identiek gebleven.'
-                          : 'All Suno tags, PRIV signatures, and tracking URLs have been eliminated. Audio streams remain 100% bit-for-bit intact.'}
+                          ? 'In dit voorbeeld zijn de beschrijvende tags aangepast zonder de audio opnieuw te coderen.'
+                          : 'In this example, descriptive tags are updated without re-encoding the audio.'}
                       </p>
                       <motion.button
                         type="button"
@@ -768,8 +766,8 @@ export function LandingPage({
               num: '02',
               title: isNl ? 'Inspecteer & Analyseer' : 'Inspect & Analyze',
               desc: isNl
-                ? 'Zie direct welke AI-watermarks en bronlinks aanwezig zijn terwijl de DSP-engine automatisch BPM en Camelot Key berekent.'
-                : 'Spot embedded AI watermarks and source links immediately while the DSP engine computes exact BPM and Camelot Key.',
+                ? 'Inspecteer de metadata terwijl de DSP-engine BPM en toonsoort berekent.'
+                : 'Inspect the metadata while the audio engine estimates BPM and key.',
             },
             {
               num: '03',

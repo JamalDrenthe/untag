@@ -27,16 +27,12 @@ test('JPG binary inspection, privacy clean, and pixel dimension integrity', asyn
   assert.equal(res.after.summary.width, 64)
 })
 
-test('PNG AI strip preserves sRGB and removes prompt parameters', async () => {
+test('PNG with origin metadata remains inspection-only', async () => {
   const png = createTestPngWithMetadata()
-  const res = await processUniversalFile(png, 'ai.png', {
-    preset: 'ai_strip',
-    updates: {},
-    additions: [],
-    removals: [],
-  })
-  assert.equal(res.after.summary.hasAiMetadata, false)
-  assert.equal(res.after.fields.some((f) => f.category === 'color'), true)
+  assert.equal((await inspectUniversalFile(png, 'art.png')).summary.hasAiMetadata, true)
+  await assert.rejects(processUniversalFile(png, 'art.png', {
+    preset: 'full_clean', updates: {}, additions: [], removals: [],
+  }), /PROTECTED_PROVENANCE/)
 })
 
 test('PDF non-incremental rebuild purges Author and XMP', async () => {
