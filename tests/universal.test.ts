@@ -71,34 +71,45 @@ describe('Universal Metadata Engine (JPG, PNG, PDF, MP4, ZIP)', () => {
     ).toBe(true)
   })
 
-  it('strips PNG AI prompts, tEXt, and tIME while preserving sRGB color profile and IHDR/IDAT integrity', async () => {
-    const png = createTestPngWithMetadata()
-    const before = await inspectUniversalFile(png, 'render.png')
+  it('protects PNG origin metadata and edits descriptive tags on an unprotected PNG', async () => {
+    const protectedPng = createTestPngWithMetadata()
+    expect((await inspectUniversalFile(protectedPng, 'origin.png')).summary.hasAiMetadata).toBe(true)
+    await expect(processUniversalFile(protectedPng, 'origin.png', {
+      preset: 'full_clean', updates: {}, additions: [], removals: [],
+    })).rejects.toThrow('PROTECTED_PROVENANCE')
 
-    expect(before.summary.width).toBe(32)
-    expect(before.summary.height).toBe(32)
-    expect(before.summary.hasAiMetadata).toBe(true)
-
-    const aiStripped = await processUniversalFile(png, 'render.png', {
-      preset: 'ai_strip',
-      updates: {},
-      additions: [],
-      removals: [],
+    const png = createTestPngWithMetadata(false)
+    const result = await processUniversalFile(png, 'image.png', {
+      preset: 'custom_edit', updates: {}, additions: [{ key: 'Title', value: 'Studio image' }], removals: [],
     })
+    expect(result.report.contentIntegrityOk).toBe(true)
+    expect(result.after.summary.width).toBe(32)
+    expect(result.after.fields.some((f) => f.category === 'color')).toBe(true)
+    expect(result.after.fields.some((f) => f.key === 'Title' && f.value === 'Studio image')).toBe(true)
+  })
 
-    expect(aiStripped.report.contentIntegrityOk).toBe(true)
-    expect(aiStripped.after.summary.hasAiMetadata).toBe(false)
-    expect(aiStripped.after.fields.some((f) => f.key === 'Author' && f.value === 'Jamal Studio')).toBe(true)
-    expect(aiStripped.after.fields.some((f) => f.category === 'color')).toBe(true)
-
-    const fullClean = await processUniversalFile(png, 'render.png', {
-      preset: 'full_clean',
-      updates: {},
-      additions: [],
-      removals: [],
-      imageOptions: { preserveColorProfile: false },
+  it('refuses to rebuild a ZIP containing encrypted entries', async () => {
+    const { Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } = await import('@zip.js/zip.js')
+    const zip = new ZipWriter(new Uint8ArrayWriter())
+    await zip.add('private.txt', new Uint8ArrayReader(new TextEncoder().encode('private')), {
+      password: 'synthetic-fixture', zipCrypto: true,
     })
-    expect(fullClean.after.fields.filter((f) => f.capability !== 'structural').length).toBe(0)
+    const bytes = await zip.close()
+    expect((await inspectUniversalFile(bytes, 'private.zip')).summary.encryptedEntryCount).toBe(1)
+    await expect(processUniversalFile(bytes, 'private.zip', {
+      updates: {}, additions: [], removals: [],
+    })).rejects.toThrow('ENCRYPTED_ZIP')
+  })
+
+  it('refuses to rebuild PDFs with interactive forms', async () => {
+    const { PDFDocument } = await import('pdf-lib')
+    const doc = await PDFDocument.create()
+    const page = doc.addPage()
+    doc.getForm().createTextField('test').addToPage(page)
+    const bytes = await doc.save()
+    await expect(processUniversalFile(bytes, 'form.pdf', {
+      updates: {}, additions: [], removals: [],
+    })).rejects.toThrow('COMPLEX_PDF')
   })
 
   it('reconstructs PDF non-incrementally to purge Info, custom keys, and XMP streams', async () => {

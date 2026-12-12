@@ -517,6 +517,9 @@ export async function processMp4(
   if (moovIdx === -1) {
     throw new Error('INVALID_MP4: Missing mandatory "moov" container atom.')
   }
+  if (topBoxes.some((b) => b.type === 'moof' || b.type === 'sidx') || topBoxes.filter((b) => b.type === 'mdat').length !== 1) {
+    throw new Error('COMPLEX_MP4: Inspection only. This editor supports non-fragmented MP4 with one media-data box.')
+  }
   const mdatBox = topBoxes.find((b) => b.type === 'mdat')
 
   const preset: PresetId = op.preset || 'custom_edit'

@@ -148,7 +148,7 @@ function pngChunk(type: string, data: Uint8Array): Uint8Array {
   return concatBytes(u32be(data.length), typeBytes, data, u32be(crc))
 }
 
-export function createTestPngWithMetadata(): Uint8Array {
+export function createTestPngWithMetadata(includeOrigin = true): Uint8Array {
   const sig = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
   // IHDR 32x32, 8-bit RGBA
   const ihdrData = concatBytes(u32be(32), u32be(32), new Uint8Array([8, 6, 0, 0, 0]))
@@ -172,7 +172,7 @@ export function createTestPngWithMetadata(): Uint8Array {
   const idat = pngChunk('IDAT', new Uint8Array([0x78, 0x9c, 0x63, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01]))
   const iend = pngChunk('IEND', new Uint8Array(0))
 
-  return concatBytes(sig, ihdr, srgb, tEXtAi, tEXtAuthor, tIME, idat, iend)
+  return concatBytes(sig, ihdr, srgb, ...(includeOrigin ? [tEXtAi] : []), tEXtAuthor, tIME, idat, iend)
 }
 
 export async function createTestPdfWithMetadata(): Promise<Uint8Array> {

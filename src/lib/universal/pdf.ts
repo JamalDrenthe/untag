@@ -361,7 +361,15 @@ export async function processPdf(
     )
   }
 
+  if (before.summary.digitallySigned) {
+    throw new Error('SIGNED_PDF: Inspection only. Rewriting would invalidate this document’s digital signature.')
+  }
+
   const srcDoc = await PDFDocument.load(bytes, { updateMetadata: false })
+  const sensitiveCatalogEntries = ['AcroForm', 'Outlines', 'Names', 'StructTreeRoot', 'Collection', 'OpenAction', 'AA', 'OCProperties', 'Perms']
+  if (sensitiveCatalogEntries.some((name) => srcDoc.catalog.has(PDFName.of(name)))) {
+    throw new Error('COMPLEX_PDF: Inspection only. The PDF has document features this editor cannot reliably preserve.')
+  }
   const preset: PresetId = op.preset || 'custom_edit'
   const removalSet = new Set(op.removals)
   const sanitizeAnnotationsAndFiles = op.pdfOptions?.sanitizeAnnotationsAndFiles ?? false

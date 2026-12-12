@@ -16,8 +16,8 @@ export const UNIVERSAL_PRESETS: PresetDefinition[] = [
     id: 'full_clean',
     labelNl: 'Volledig Opschonen',
     labelEn: 'Full Clean',
-    descNl: 'Verwijdert alle herkenbare niet-essentiële metadata, GPS, apparaat-ID’s, AI-prompts en historie.',
-    descEn: 'Removes all non-essential metadata, GPS, device IDs, AI prompts, and edit history.',
+    descNl: 'Verwijdert alle herkenbare niet-essentiële metadata, GPS, apparaat-ID’s, privacygevoelige velden en historie.',
+    descEn: 'Removes all non-essential metadata, GPS, device IDs, privacy-sensitive fields, and edit history.',
     formats: ['jpg', 'jpeg', 'png', 'pdf', 'mp4', 'zip'],
   },
   {
@@ -48,16 +48,8 @@ export const UNIVERSAL_PRESETS: PresetDefinition[] = [
     id: 'minimal_clean',
     labelNl: 'Minimaal Opschonen',
     labelEn: 'Minimal Clean',
-    descNl: 'Verwijdert alleen verborgen tracking, XMP-historie, thumbnails en AI-tags, met behoud van basisgegevens.',
-    descEn: 'Removes hidden tracking, XMP history, thumbnails, and AI tags while keeping basic fields.',
-    formats: ['jpg', 'jpeg', 'png', 'pdf', 'mp4'],
-  },
-  {
-    id: 'ai_strip',
-    labelNl: 'AI-metadata Verwijderen',
-    labelEn: 'Strip AI Metadata',
-    descNl: 'Verwijdert gericht Stable Diffusion, ComfyUI, Midjourney en XMP AI-prompts of generatieparameters.',
-    descEn: 'Targets Stable Diffusion, ComfyUI, Midjourney, and XMP AI prompts or generation parameters.',
+    descNl: 'Verwijdert alleen verborgen tracking, XMP-historie, en thumbnails, met behoud van basisgegevens.',
+    descEn: 'Removes hidden tracking, XMP history, and thumbnails while keeping basic fields.',
     formats: ['jpg', 'jpeg', 'png', 'pdf', 'mp4'],
   },
   {
@@ -310,7 +302,6 @@ export function shouldRemoveFieldForPreset(
         field.category === 'software' ||
         field.category === 'author' ||
         field.category === 'timestamps' ||
-        field.category === 'ai' ||
         field.category === 'thumbnails' ||
         field.category === 'system' ||
         field.key.toLowerCase().includes('xmp') ||
@@ -323,7 +314,6 @@ export function shouldRemoveFieldForPreset(
         field.category === 'location' ||
         field.category === 'device' ||
         field.category === 'software' ||
-        field.category === 'ai' ||
         field.category === 'thumbnails' ||
         field.category === 'system' ||
         field.category === 'timestamps'
@@ -340,15 +330,11 @@ export function shouldRemoveFieldForPreset(
       return (
         field.category === 'location' ||
         field.category === 'thumbnails' ||
-        field.category === 'ai' ||
         field.category === 'system' ||
         field.key.toLowerCase().includes('history') ||
         field.key.toLowerCase().includes('serial') ||
         field.key.toLowerCase().includes('makernote')
       )
-
-    case 'ai_strip':
-      return field.category === 'ai'
 
     case 'timestamp_normalize':
       return false

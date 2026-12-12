@@ -47,7 +47,6 @@ export type PresetId =
   | 'social_publish'
   | 'copyright_only'
   | 'minimal_clean'
-  | 'ai_strip'
   | 'timestamp_normalize'
   | 'archive_clean'
   | 'deep_archive_clean'
