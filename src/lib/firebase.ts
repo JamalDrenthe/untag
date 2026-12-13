@@ -42,7 +42,7 @@ export const db = app
     ? getFirestore(app, config.firestoreDatabaseId)
     : getFirestore(app)
   : undefined
-export const storage = app ? getStorage(app) : undefined
+export const storage = app && config.storageBucket ? getStorage(app) : undefined
 export const googleProvider = new GoogleAuthProvider()
 
 export enum OperationType {
