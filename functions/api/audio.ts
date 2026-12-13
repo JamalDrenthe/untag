@@ -1,10 +1,11 @@
+import appletConfig from '../../firebase-applet-config.json'
+
 interface Env {
   UNTAG_AUDIO?: {
     put: (key: string, value: ReadableStream | ArrayBuffer | Uint8Array, options?: Record<string, unknown>) => Promise<unknown>
     get: (key: string) => Promise<{ body: ReadableStream; httpMetadata?: { contentType?: string } } | null>
     delete: (key: string) => Promise<void>
   }
-  VITE_FIREBASE_PROJECT_ID?: string
 }
 
 interface VerifiedUser {
@@ -65,7 +66,7 @@ async function getGoogleJwks(): Promise<Array<JsonWebKey & { kid?: string }>> {
   return data.keys
 }
 
-async function verifyFirebaseIdToken(request: Request, projectId = 'gen-lang-client-0103197866'): Promise<VerifiedUser> {
+async function verifyFirebaseIdToken(request: Request, projectId: string): Promise<VerifiedUser> {
   const authHeader = request.headers.get('authorization') || ''
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
   if (!token) throw new Response(JSON.stringify({ error: 'Missing Authorization Bearer token.' }), { status: 401, headers: NO_STORE })
@@ -127,6 +128,11 @@ async function verifyFirebaseIdToken(request: Request, projectId = 'gen-lang-cli
   return { uid: payload.sub, email: payload.email }
 }
 
+// Do not adopt legacy objects from a different Firebase sign-in project.
+export function privateAudioObjectKey(projectId: string, uid: string, trackId: string, filename: string): string {
+  return `projects/${projectId}/users/${uid}/untagged/${trackId}/${filename}`
+}
+
 function sanitizeSegment(input: string): string {
   return input.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 140)
 }
@@ -136,7 +142,7 @@ export const onRequestPut = async ({ request, env }: { request: Request; env: En
     if (!env.UNTAG_AUDIO) {
       return Response.json({ error: 'R2 bucket binding UNTAG_AUDIO is not configured.' }, { status: 503, headers: NO_STORE })
     }
-    const projectId = env.VITE_FIREBASE_PROJECT_ID || 'gen-lang-client-0103197866'
+    const projectId = appletConfig.projectId
     const user = await verifyFirebaseIdToken(request, projectId)
     const url = new URL(request.url)
     const trackId = sanitizeSegment(url.searchParams.get('trackId') || '')
@@ -164,7 +170,7 @@ export const onRequestPut = async ({ request, env }: { request: Request; env: En
     }
 
     const contentType = inferContentType(filename, rawHeaderType)
-    const key = `users/${user.uid}/untagged/${trackId}/${filename}`
+    const key = privateAudioObjectKey(projectId, user.uid, trackId, filename)
 
     await env.UNTAG_AUDIO.put(key, bytes, {
       httpMetadata: { contentType },
@@ -191,7 +197,7 @@ export const onRequestGet = async ({ request, env }: { request: Request; env: En
     if (!env.UNTAG_AUDIO) {
       return Response.json({ error: 'R2 bucket binding UNTAG_AUDIO is not configured.' }, { status: 503, headers: NO_STORE })
     }
-    const projectId = env.VITE_FIREBASE_PROJECT_ID || 'gen-lang-client-0103197866'
+    const projectId = appletConfig.projectId
     const user = await verifyFirebaseIdToken(request, projectId)
     const url = new URL(request.url)
     const trackId = sanitizeSegment(url.searchParams.get('trackId') || '')
@@ -200,7 +206,7 @@ export const onRequestGet = async ({ request, env }: { request: Request; env: En
       return Response.json({ error: 'Missing trackId parameter.' }, { status: 400, headers: NO_STORE })
     }
 
-    const key = `users/${user.uid}/untagged/${trackId}/${filename}`
+    const key = privateAudioObjectKey(projectId, user.uid, trackId, filename)
     const object = await env.UNTAG_AUDIO.get(key)
     if (!object) {
       return Response.json({ error: 'File not found in R2.' }, { status: 404, headers: NO_STORE })
@@ -225,7 +231,7 @@ export const onRequestDelete = async ({ request, env }: { request: Request; env:
     if (!env.UNTAG_AUDIO) {
       return Response.json({ error: 'R2 bucket binding UNTAG_AUDIO is not configured.' }, { status: 503, headers: NO_STORE })
     }
-    const projectId = env.VITE_FIREBASE_PROJECT_ID || 'gen-lang-client-0103197866'
+    const projectId = appletConfig.projectId
     const user = await verifyFirebaseIdToken(request, projectId)
     const url = new URL(request.url)
     const trackId = sanitizeSegment(url.searchParams.get('trackId') || '')
@@ -234,7 +240,7 @@ export const onRequestDelete = async ({ request, env }: { request: Request; env:
       return Response.json({ error: 'Missing trackId parameter.' }, { status: 400, headers: NO_STORE })
     }
 
-    const key = `users/${user.uid}/untagged/${trackId}/${filename}`
+    const key = privateAudioObjectKey(projectId, user.uid, trackId, filename)
     await env.UNTAG_AUDIO.delete(key)
     return Response.json({ ok: true }, { headers: NO_STORE })
   } catch (err) {
