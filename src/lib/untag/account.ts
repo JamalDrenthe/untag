@@ -989,10 +989,11 @@ export async function uploadCleanedAssetToAccount(
         },
       )
       if (res.ok) {
-        const payload = (await res.json()) as { key?: string; downloadPath?: string }
+        const payload = (await res.json()) as { key: string; downloadPath?: string }
+        if (!payload.key) throw new Error('R2 did not return an object key.')
         return {
           storageProvider: 'r2',
-          storageKey: payload.key || `users/${user.uid}/untagged/${itemId}/${cleanFilename}`,
+          storageKey: payload.key,
           downloadUrl:
             payload.downloadPath ||
             `/api/audio?trackId=${encodeURIComponent(itemId)}&filename=${encodeURIComponent(cleanFilename)}`,
