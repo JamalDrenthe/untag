@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowRight,
@@ -159,23 +159,44 @@ export function HamburgerDrawer({
   const isNl = language === 'nl'
   const logo = theme === 'dark' ? '/jdlogo-dark-transparent.png' : '/jdlogo-mark-light.png'
 
-  // Close on Escape + lock body scroll while open
+  const panel = useRef<HTMLElement>(null)
+  const closeButton = useRef<HTMLButtonElement>(null)
+  const onCloseRef = useRef(onClose)
+  useEffect(() => { onCloseRef.current = onClose }, [onClose])
+
+  // Keep keyboard focus in the modal drawer and restore it on dismissal.
   useEffect(() => {
     if (!isOpen) return
 
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    closeButton.current?.focus()
     const prevOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        onCloseRef.current()
+        return
+      }
+      if (e.key !== 'Tab' || !panel.current) return
+      const elements = panel.current.querySelectorAll<HTMLElement>('button:not([disabled]), a[href]')
+      const first = elements[0]
+      const last = elements[elements.length - 1]
+      const active = document.activeElement
+      if (first && last && (!panel.current.contains(active) || (e.shiftKey ? active === first : active === last))) {
+        e.preventDefault()
+        ;(e.shiftKey ? last : first).focus()
+      }
     }
     window.addEventListener('keydown', handleKeyDown)
 
     return () => {
       document.body.style.overflow = prevOverflow
       window.removeEventListener('keydown', handleKeyDown)
+      if (opener?.isConnected && (panel.current?.contains(document.activeElement) || document.activeElement === document.body)) opener.focus()
     }
-  }, [isOpen, onClose])
+  }, [isOpen])
 
   const handleSectionScroll = (selector: string) => {
     onClose()
@@ -332,6 +353,7 @@ export function HamburgerDrawer({
 
           {/* Responsive Drawer Surface */}
           <motion.aside
+            ref={panel}
             className={`nav-drawer-panel ${isMobile ? 'is-mobile-sheet' : 'is-desktop-drawer'}`}
             initial={drawerInitial}
             animate={drawerAnimate}
@@ -366,6 +388,7 @@ export function HamburgerDrawer({
 
               <motion.button
                 type="button"
+                ref={closeButton}
                 className="nav-drawer-close"
                 onClick={onClose}
                 whileTap={{ scale: 0.92 }}
