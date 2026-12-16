@@ -1,5 +1,11 @@
 # Untag
 
+**Website:** [untag.jamaldrenthe.com](https://untag.jamaldrenthe.com/)
+
+## Projectstatus
+
+Untag brengt inspectie en bewerking van ondersteunde metadata samen voor audio, beeld, documenten, video en ZIP. Het productieaccount is gekoppeld aan Firebase. De volledige test voor aanmelden, privé uploaden, teruglezen en verwijderen stond nog open. Bewaar de originele bestanden.
+
 Untag inspects and edits metadata in user-owned audio and media. Use it only on files you are authorized to edit.
 
 | Studio | Formats | Scope |
@@ -35,7 +41,7 @@ npx wrangler pages dev dist --port 8788
 ```
 
 ### 4. Optional Firebase Configuration (`.env.local`)
-Firebase is strictly optional—audio files never leave the user's device or temporary edge memory. To enable cloud-synced Studio Profiles and tag-only job history, configure:
+Firebase is optional for local tools. To enable cloud-synced profiles and account features, configure Firebase. Private cloud uploads are separate from local processing:
 ```env
 VITE_FIREBASE_API_KEY=...
 VITE_FIREBASE_AUTH_DOMAIN=...
